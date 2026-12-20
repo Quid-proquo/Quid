@@ -8,10 +8,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import { createHash, randomBytes } from 'crypto';
 import { promises as dns } from 'dns';
 import net from 'net';
+import { AuditRequestContext, AuditService } from '../audit/audit.service';
 
 @Injectable()
 export class WebhooksService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   async create(
     ownerAddress: string,
@@ -34,6 +38,14 @@ export class WebhooksService {
         active: true,
       },
     })) as Record<string, unknown>;
+    await this.audit.record({
+      actor: ownerAddress,
+      action: 'webhook.create',
+      targetType: 'webhook',
+      targetId: String(sub.id),
+      after: sub,
+      context,
+    });
     return { ...sub, secret };
   }
 
@@ -56,7 +68,7 @@ export class WebhooksService {
   ) {
     const sub = await this.getOwned(ownerAddress, id);
     if (body.url) await this.assertSafeUrl(body.url);
-    return (await (this.prisma as any).webhookSubscription.update({
+    const updated = (await (this.prisma as any).webhookSubscription.update({
       where: { id: sub.id },
       data: {
         ...(body.url ? { url: body.url } : {}),
@@ -65,21 +77,56 @@ export class WebhooksService {
         ...(body.missionId !== undefined ? { missionId: body.missionId } : {}),
       },
     })) as Record<string, unknown>;
+    await this.audit.record({
+      actor: ownerAddress,
+      action: 'webhook.update',
+      targetType: 'webhook',
+      targetId: id,
+      before: sub,
+      after: updated,
+      context,
+    });
+    return updated;
   }
 
-  async remove(ownerAddress: string, id: string): Promise<{ ok: true }> {
-    await this.getOwned(ownerAddress, id);
+  async remove(
+    ownerAddress: string,
+    id: string,
+    context?: AuditRequestContext,
+  ): Promise<{ ok: true }> {
+    const sub = await this.getOwned(ownerAddress, id);
     await (this.prisma as any).webhookSubscription.delete({ where: { id } });
+    await this.audit.record({
+      actor: ownerAddress,
+      action: 'webhook.delete',
+      targetType: 'webhook',
+      targetId: id,
+      before: sub,
+      context,
+    });
     return { ok: true };
   }
 
-  async rotateSecret(ownerAddress: string, id: string) {
-    await this.getOwned(ownerAddress, id);
+  async rotateSecret(
+    ownerAddress: string,
+    id: string,
+    context?: AuditRequestContext,
+  ) {
+    const before = await this.getOwned(ownerAddress, id);
     const secret = randomBytes(32).toString('hex');
     const sub = (await (this.prisma as any).webhookSubscription.update({
       where: { id },
       data: { secretHash: createHash('sha256').update(secret).digest('hex') },
     })) as Record<string, unknown>;
+    await this.audit.record({
+      actor: ownerAddress,
+      action: 'webhook.rotate_secret',
+      targetType: 'webhook',
+      targetId: id,
+      before,
+      after: sub,
+      context,
+    });
     return { ...sub, secret };
   }
 

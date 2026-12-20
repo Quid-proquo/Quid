@@ -42,7 +42,11 @@ describe('UsersController', () => {
     await expect(
       controller.updateRole({ role: UserRole.CREATOR }, authenticated as any),
     ).resolves.toEqual(updated);
-    expect(usersService.setRole).toHaveBeenCalledWith('GABC', UserRole.CREATOR);
+    expect(usersService.setRole).toHaveBeenCalledWith(
+      'GABC',
+      UserRole.CREATOR,
+      { ip: undefined, userAgent: undefined },
+    );
   });
 
   it('requires JWT authentication for every route', () => {

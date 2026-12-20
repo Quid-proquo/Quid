@@ -7,6 +7,7 @@ import {
 import { User, UserRole } from '@prisma/client';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuditRequestContext, AuditService } from '../audit/audit.service';
 
 /** How long an email verification token stays valid (30 minutes per BE-079). */
 const EMAIL_TOKEN_TTL_MS = 30 * 60 * 1000;
@@ -38,7 +39,11 @@ export class UsersService {
    * issued - so a miss here means the token outlived its user and is a 404
    * rather than a silent create.
    */
-  async setRole(address: string, role: UserRole): Promise<User> {
+  async setRole(
+    address: string,
+    role: UserRole,
+    context?: AuditRequestContext,
+  ): Promise<User> {
     const user = await this.prisma.user.findUnique({ where: { address } });
 
     if (!user) {
@@ -49,7 +54,20 @@ export class UsersService {
       return user;
     }
 
-    return this.prisma.user.update({ where: { address }, data: { role } });
+    const updated = await this.prisma.user.update({
+      where: { address },
+      data: { role },
+    });
+    await this.audit.record({
+      actor: address,
+      action: 'role.change',
+      targetType: 'user',
+      targetId: address,
+      before: { address, role: user.role },
+      after: { address, role: updated.role },
+      context,
+    });
+    return updated;
   }
 
   /**

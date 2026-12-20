@@ -12,6 +12,7 @@ import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { UpdateUserRoleDto } from './dto/update-user-role.dto';
 import { UsersService } from './users.service';
+import { AuditRequestContext } from '../audit/audit.service';
 
 interface AuthenticatedRequest extends Request {
   user: {
@@ -42,7 +43,18 @@ export class UsersController {
     @Body() dto: UpdateUserRoleDto,
     @Req() req: AuthenticatedRequest,
   ): Promise<User> {
-    return this.usersService.setRole(req.user.address, dto.role);
+    return this.usersService.setRole(
+      req.user.address,
+      dto.role,
+      this.auditContext(req),
+    );
+  }
+
+  private auditContext(req: AuthenticatedRequest): AuditRequestContext {
+    return {
+      ip: req.ip,
+      userAgent: req.get?.('user-agent') ?? undefined,
+    };
   }
 
   /**

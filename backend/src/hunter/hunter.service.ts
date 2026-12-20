@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { SubmissionStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuditRequestContext, AuditService } from '../audit/audit.service';
 
 /**
  * Hunter-scoped reads. Issue #327: backs the "My Submissions" screen with real
@@ -12,7 +13,10 @@ import { PrismaService } from '../prisma/prisma.service';
  */
 @Injectable()
 export class HunterService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /**
    * All submissions submitted by this hunter, newest first, with enough of the
@@ -65,6 +69,7 @@ export class HunterService {
   async claimSubmission(
     hunterAddress: string,
     submissionId: string,
+    context?: AuditRequestContext,
   ): Promise<unknown> {
     const submission = await this.prisma.submission.findFirst({
       where: { id: submissionId, hunterAddress },
@@ -93,7 +98,7 @@ export class HunterService {
     }
 
     const seedKey = `claim:${submissionId}`;
-    return this.prisma.cashout.upsert({
+    const cashout = await this.prisma.cashout.upsert({
       where: { seedKey },
       create: {
         seedKey,
@@ -104,5 +109,14 @@ export class HunterService {
       },
       update: {},
     });
+    await this.audit.record({
+      actor: hunterAddress,
+      action: 'cashout.initiate',
+      targetType: 'cashout',
+      targetId: cashout.id,
+      after: cashout,
+      context,
+    });
+    return cashout;
   }
 }

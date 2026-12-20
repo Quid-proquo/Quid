@@ -28,6 +28,7 @@ describe('MissionsService', () => {
     notifySubmissionPaid: jest.Mock;
     notifySubmissionRejected: jest.Mock;
   };
+  let audit: { record: jest.Mock };
   let prisma: {
     mission: { findMany: jest.Mock; findUnique: jest.Mock };
     submission: {
@@ -66,10 +67,12 @@ describe('MissionsService', () => {
       notifySubmissionPaid: jest.fn().mockResolvedValue('notification-1'),
       notifySubmissionRejected: jest.fn().mockResolvedValue('notification-1'),
     };
+    audit = { record: jest.fn().mockResolvedValue(undefined) };
 
     service = new MissionsService(
       prisma as unknown as PrismaService,
       notifications as unknown as NotificationsService,
+      audit as never,
     );
   });
 
@@ -308,6 +311,16 @@ describe('MissionsService', () => {
       expect(result).toEqual(
         expect.objectContaining({ status: SubmissionStatus.APPROVED }),
       );
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actor: '0xowner',
+          action: 'approve',
+          targetType: 'submission',
+          targetId: 'sub-1',
+          before: expect.objectContaining({ status: SubmissionStatus.PENDING }),
+          after: expect.objectContaining({ status: SubmissionStatus.APPROVED }),
+        }),
+      );
     });
 
     it('rejects a pending submission and persists the trimmed reason', async () => {
@@ -338,6 +351,15 @@ describe('MissionsService', () => {
             status: SubmissionStatus.REJECTED,
             rejectionReason: 'Incomplete work',
           },
+        }),
+      );
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'reject',
+          after: expect.objectContaining({
+            status: SubmissionStatus.REJECTED,
+            rejectionReason: 'Incomplete work',
+          }),
         }),
       );
     });
