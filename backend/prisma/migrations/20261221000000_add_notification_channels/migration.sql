@@ -21,6 +21,10 @@ ALTER TYPE "NotificationChannelName" ADD VALUE IF NOT EXISTS 'DISCORD';
 -- BE-079: email verification fields on users
 ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "email_verified_at" TIMESTAMP(3);
 
+-- Admin ban fields on users (audit module)
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "banned_at" TIMESTAMP(3);
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "ban_reason" TEXT;
+
 -- BE-083: idempotency key on notifications
 ALTER TABLE "notifications" ADD COLUMN IF NOT EXISTS "idempotency_key" TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS "notifications_idempotency_key_key" ON "notifications"("idempotency_key");
