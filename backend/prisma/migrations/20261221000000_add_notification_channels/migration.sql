@@ -25,6 +25,23 @@ ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "email_verified_at" TIMESTAMP(3);
 ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "banned_at" TIMESTAMP(3);
 ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "ban_reason" TEXT;
 
+-- Audit log table
+CREATE TABLE IF NOT EXISTS "audit_entries" (
+    "id" TEXT NOT NULL,
+    "actor" TEXT NOT NULL,
+    "action" TEXT NOT NULL,
+    "target_type" TEXT NOT NULL,
+    "target_id" TEXT NOT NULL,
+    "before" JSONB,
+    "after" JSONB,
+    "ip" TEXT,
+    "user_agent" TEXT,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "audit_entries_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX IF NOT EXISTS "audit_entries_actor_created_at_idx" ON "audit_entries"("actor", "created_at" DESC);
+CREATE INDEX IF NOT EXISTS "audit_entries_action_created_at_idx" ON "audit_entries"("action", "created_at" DESC);
+
 -- BE-083: idempotency key on notifications
 ALTER TABLE "notifications" ADD COLUMN IF NOT EXISTS "idempotency_key" TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS "notifications_idempotency_key_key" ON "notifications"("idempotency_key");

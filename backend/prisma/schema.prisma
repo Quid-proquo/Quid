@@ -323,6 +323,24 @@ model Anchor {
   @@map("anchors")
 }
 
+/// Audit log: immutable record of every admin or creator action.
+model AuditEntry {
+  id         String   @id @default(uuid()) @map("id")
+  actor      String   @map("actor")
+  action     String   @map("action")
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id")
+  before     Json?    @map("before")
+  after      Json?    @map("after")
+  ip         String?  @map("ip")
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([actor, createdAt(sort: Desc)])
+  @@index([action, createdAt(sort: Desc)])
+  @@map("audit_entries")
+}
+
 /// BE-085: creator webhook subscriptions
 model WebhookSubscription {
   id           String   @id @default(uuid()) @map("id")
