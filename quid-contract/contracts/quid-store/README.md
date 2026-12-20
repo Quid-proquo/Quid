@@ -41,6 +41,8 @@ Closes [#289](https://github.com/Quid-proquo/Quid/issues/289),
 | `set_test_requirement(mission_id, registry)` | mission `owner` | Require a proof from `registry` before payout |
 | `set_stake_tiers(mission_id, tiers)` | mission `owner` | Reputation-scaled stake tiers |
 | `get_mission_count()` / `mission_exists(id)` | — | Read-only helpers |
+| `list_missions(start, limit)` | — | Paginated read of all missions, oldest first, at most 25 per page |
+| `list_owner_missions(owner, start, limit)` | — | Paginated read of a creator's missions, oldest first, at most 25 per page |
 
 ## Mission expiry
 
@@ -221,5 +223,15 @@ every owner-gated entrypoint.
 | `HunterStake(mission, hunter)` | Actual staked amount (may be tier-reduced) |
 | `SubmissionRateLimit` | Protocol-wide submission rate limit configuration (admin set) |
 | `HunterWindow(hunter)` | Per-hunter rolling window counter for submissions (temporary storage) |
+| `OwnerMissionCount(owner)` | Number of missions created by `owner` (persistent, TTL-extended, SC-009) |
+| `OwnerMissionAt(owner, index)` | Mission id at `index` in `owner`'s mission list (persistent, TTL-extended, SC-009) |
 
 Per-record writes call `extend_ttl` where new keys are set.
+
+## Pagination (SC-009)
+
+`list_missions` and `list_owner_missions` return at most 25 missions per call;
+asking for more is silently capped to 25. `start` is a 0-based offset into the
+ordered mission list. Missions created before this index existed are not part of
+the owner index, so they will not appear in `list_owner_missions` pages; no
+backfill is performed on testnet.
