@@ -1,7 +1,4 @@
-import {
-  BadRequestException,
-  PayloadTooLargeException,
-} from '@nestjs/common';
+import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import sharp from 'sharp';
@@ -117,7 +114,11 @@ describe('ImageProcessor', () => {
     const source = await createJpegWithGpsExif();
     expect((await extractExif(source)).byteLength).toBeGreaterThan(0);
 
-    const processed = await processor.process(source, 'image/jpeg', 'photo.jpg');
+    const processed = await processor.process(
+      source,
+      'image/jpeg',
+      'photo.jpg',
+    );
 
     expect(processed.mimeType).toBe('image/jpeg');
     expect((await sharp(processed.body).metadata()).exif).toBeUndefined();
@@ -136,7 +137,11 @@ describe('ImageProcessor', () => {
   });
 
   it('rejects images above the pixel limit', async () => {
-    const oversized = withDeclaredDimensions(await createImage('jpeg'), 8000, 6000);
+    const oversized = withDeclaredDimensions(
+      await createImage('jpeg'),
+      8000,
+      6000,
+    );
 
     await expect(
       processor.process(oversized, 'image/jpeg', 'huge.jpg'),
@@ -181,9 +186,9 @@ describe('ImageProcessor', () => {
     await expect(sharp(gif).metadata()).resolves.toMatchObject({
       format: 'gif',
     });
-    await expect(processor.process(gif, 'image/gif', 'exif.gif')).rejects.toThrow(
-      BadRequestException,
-    );
+    await expect(
+      processor.process(gif, 'image/gif', 'exif.gif'),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('passes GIFs without EXIF through unchanged', async () => {

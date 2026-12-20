@@ -27,10 +27,14 @@ export class MissionSearchService {
     if (dto.token) where.push(Prisma.sql`"reward_token" = ${dto.token}`);
     if (dto.status) where.push(Prisma.sql`"status"::text = ${dto.status}`);
     if (dto.minReward) {
-      where.push(Prisma.sql`"reward_amount"::numeric >= ${dto.minReward}::numeric`);
+      where.push(
+        Prisma.sql`"reward_amount"::numeric >= ${dto.minReward}::numeric`,
+      );
     }
     if (dto.maxReward) {
-      where.push(Prisma.sql`"reward_amount"::numeric <= ${dto.maxReward}::numeric`);
+      where.push(
+        Prisma.sql`"reward_amount"::numeric <= ${dto.maxReward}::numeric`,
+      );
     }
     if (dto.network) {
       where.push(Prisma.sql`"metadata"->>'network' = ${dto.network}`);
@@ -44,7 +48,9 @@ export class MissionSearchService {
       where.push(Prisma.sql`"metadata"->'tags' ?| ${dto.tags}::text[]`);
     }
 
-    const sort = dto.sort ?? (tsq ? MissionSearchSort.RELEVANCE : MissionSearchSort.NEWEST);
+    const sort =
+      dto.sort ??
+      (tsq ? MissionSearchSort.RELEVANCE : MissionSearchSort.NEWEST);
     let order = Prisma.sql`"created_at" DESC`;
     if (sort === MissionSearchSort.REWARD) {
       order = Prisma.sql`"reward_amount"::numeric DESC`;

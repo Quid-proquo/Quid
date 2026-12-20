@@ -4,22 +4,41 @@
  *
  * Channels are deliberately dependency-free: the MVP ships an in-app channel
  * (always available, backed by the `notifications` table) and an outbound
- * webhook. Adding email later means writing one more implementation of this
- * interface, not touching the indexer.
+ * webhook. Adding email/Telegram/Discord later means writing one more
+ * implementation of this interface, not touching the indexer.
  */
 /**
  * Channel names double as the persisted `NotificationChannelName` enum, so they
  * must stay in step with `prisma/schema.prisma`.
  */
-export const NOTIFICATION_CHANNELS = ['IN_APP', 'WEBHOOK'] as const;
+export const NOTIFICATION_CHANNELS = [
+  'IN_APP',
+  'WEBHOOK',
+  'EMAIL',
+  'TELEGRAM',
+  'DISCORD',
+] as const;
 
 export type NotificationChannelName = (typeof NOTIFICATION_CHANNELS)[number];
+
+export type NotificationType =
+  | 'SUBMISSION_PAID'
+  | 'SUBMISSION_REJECTED'
+  | 'MISSION_DEADLINE_REMINDER'
+  | 'SUBMISSION_RECEIVED'
+  | 'PROOF_VERIFIED'
+  | 'PROOF_REJECTED'
+  | 'DISPUTE_OPENED'
+  | 'DISPUTE_RESOLVED'
+  | 'MISSION_EXPIRING'
+  | 'TIP_RECEIVED'
+  | 'BADGE_EARNED';
 
 export interface NotificationEnvelope {
   notificationId: string;
   recipientAddress: string;
   recipientEmail: string | null;
-  type: 'SUBMISSION_PAID' | 'SUBMISSION_REJECTED' | 'MISSION_DEADLINE_REMINDER';
+  type: NotificationType;
   subject: string;
   body: string;
   missionId: string | null;

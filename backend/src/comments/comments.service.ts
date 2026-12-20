@@ -1,4 +1,8 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -39,7 +43,12 @@ export class CommentsService {
     }
   }
 
-  async list(submissionId: string, address: string, cursor?: string, limit = 50) {
+  async list(
+    submissionId: string,
+    address: string,
+    cursor?: string,
+    limit = 50,
+  ) {
     await this.assertParticipant(submissionId, address);
     const take = Math.min(Math.max(limit, 1), 100);
     const rows = await this.prisma.$queryRawUnsafe<SubmissionComment[]>(
@@ -53,7 +62,8 @@ export class CommentsService {
     const last = rows[rows.length - 1];
     return {
       items: rows,
-      nextCursor: rows.length === take && last ? last.createdAt.toISOString() : null,
+      nextCursor:
+        rows.length === take && last ? last.createdAt.toISOString() : null,
     };
   }
 
@@ -94,7 +104,10 @@ export class CommentsService {
     if (comment.author !== address) {
       throw new ForbiddenException('Only the author can edit a comment');
     }
-    if (now.getTime() - new Date(comment.createdAt).getTime() > COMMENT_EDIT_WINDOW_MS) {
+    if (
+      now.getTime() - new Date(comment.createdAt).getTime() >
+      COMMENT_EDIT_WINDOW_MS
+    ) {
       throw new ForbiddenException('Edit window has expired');
     }
     const rows = await this.prisma.$queryRawUnsafe<SubmissionComment[]>(
