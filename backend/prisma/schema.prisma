@@ -76,6 +76,8 @@ model User {
   displayName String?  @map("display_name")
   bio         String?  @map("bio")
   role        UserRole @default(EARNER)
+  bannedAt    DateTime? @map("banned_at")
+  banReason   String?   @map("ban_reason")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -88,6 +90,25 @@ model User {
   savedMissions SavedMission[]
 
   @@map("users")
+}
+
+/// Append-only record of privileged and financial actions.
+model AuditEntry {
+  id         String   @id @default(uuid()) @map("id")
+  actor      String   @map("actor")
+  action     String   @map("action")
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id")
+  before     Json?    @map("before")
+  after      Json?    @map("after")
+  ip         String?  @map("ip")
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([actor, createdAt(sort: Desc)])
+  @@index([action, createdAt(sort: Desc)])
+  @@map("audit_entries")
 }
 
 model Mission {
@@ -244,6 +265,7 @@ model Anchor {
   info          Json?     @map("info")
   lastCheckedAt DateTime? @map("last_checked_at")
   healthy       Boolean   @default(false) @map("healthy")
+  enabled       Boolean   @default(true) @map("enabled")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 

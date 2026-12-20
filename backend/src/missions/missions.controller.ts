@@ -18,6 +18,7 @@ import { PublishDraftDto } from './dto/publish-draft.dto';
 import { AttachMissionDto } from './dto/attach-mission.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Prisma } from '@prisma/client';
+import { AuditRequestContext } from '../audit/audit.service';
 
 interface AuthenticatedRequest extends Request {
   user: {
@@ -81,6 +82,7 @@ export class MissionsController {
       missionId,
       id,
       req.user.address,
+      this.auditContext(req),
     );
   }
 
@@ -97,7 +99,15 @@ export class MissionsController {
       id,
       req.user.address,
       dto.reason,
+      this.auditContext(req),
     );
+  }
+
+  private auditContext(req: AuthenticatedRequest): AuditRequestContext {
+    return {
+      ip: req.ip,
+      userAgent: req.get?.('user-agent') ?? undefined,
+    };
   }
 
   @Post('drafts')

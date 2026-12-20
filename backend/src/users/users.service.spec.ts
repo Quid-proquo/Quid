@@ -8,6 +8,7 @@ describe('UsersService', () => {
   let prisma: {
     user: { findUnique: jest.Mock; update: jest.Mock };
   };
+  let audit: { record: jest.Mock };
 
   const earner = {
     id: 'user-1',
@@ -19,8 +20,12 @@ describe('UsersService', () => {
     prisma = {
       user: { findUnique: jest.fn(), update: jest.fn() },
     };
+    audit = { record: jest.fn().mockResolvedValue(undefined) };
 
-    service = new UsersService(prisma as unknown as PrismaService);
+    service = new UsersService(
+      prisma as unknown as PrismaService,
+      audit as never,
+    );
   });
 
   it('returns the profile for the authenticated address', async () => {
@@ -52,6 +57,14 @@ describe('UsersService', () => {
       where: { address: 'GABC' },
       data: { role: UserRole.CREATOR },
     });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor: 'GABC',
+        action: 'role.change',
+        before: { address: 'GABC', role: UserRole.EARNER },
+        after: { address: 'GABC', role: UserRole.CREATOR },
+      }),
+    );
   });
 
   it('does not write when the role is already the one requested', async () => {
