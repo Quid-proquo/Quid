@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Check, X } from "lucide-react";
 import WizardStepper from "./WizardStepper";
 import WizardFooter from "./WizardFooter";
-import ParticipantPreviewModal from "./ParticipantPreviewModal";
+import HunterPreviewModal from "./HunterPreviewModal";
 import BasicsStep, { isBasicsStepValid } from "./steps/BasicsStep";
 import EligibilityStep, { isEligibilityStepValid } from "./steps/EligibilityStep";
 import TasksStep, { isTasksStepValid } from "./steps/TasksStep";
@@ -71,7 +71,7 @@ export default function QuestWizard({
   const stepValid = [
     isBasicsStepValid(data.basics),
     isEligibilityStepValid(),
-    isTasksStepValid(data.tasks),
+    isTasksStepValid(data.tasks, data.testPlan),
     isRewardsStepValid(data.rewards, availableWalletBalance),
     isScheduleStepValid(data.schedule),
     true,
@@ -324,6 +324,8 @@ export default function QuestWizard({
           <TasksStep
             tasks={data.tasks}
             onChange={(tasks) => setData((prev) => ({ ...prev, tasks }))}
+            testPlan={data.testPlan}
+            onTestPlanChange={(testPlan) => setData((prev) => ({ ...prev, testPlan }))}
           />
         ) : null}
         {currentIndex === 3 ? (
@@ -358,7 +360,7 @@ export default function QuestWizard({
       />
 
       {showPreview ? (
-        <ParticipantPreviewModal data={data} onClose={() => setShowPreview(false)} />
+        <HunterPreviewModal data={data} onClose={() => setShowPreview(false)} />
       ) : null}
     </div>
   );

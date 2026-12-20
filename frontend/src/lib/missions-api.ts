@@ -1,4 +1,5 @@
 import { getApiBaseUrl } from "@/lib/api-base";
+import type { QuestWizardData } from "@/components/creator/quests/wizard/types";
 
 /**
  * Issue #326: public (unauthenticated) `GET /missions` list client, shared by
@@ -46,6 +47,19 @@ export function getMissionVisibility(mission: PublicMission): MissionVisibility 
 export function isIndexableMission(mission: PublicMission): boolean {
   if (getMissionVisibility(mission) !== "public") return false;
   return ["OPEN", "STARTED", "COMPLETED"].includes(mission.status);
+}
+
+/**
+ * Issue #495: the wizard stores its full `QuestWizardData` under
+ * `metadata.quest` (see QuestWizard.tsx). Pulled out here so the mission
+ * detail page can render the test plan, eligibility and schedule it wrote.
+ */
+export function getMissionQuestData(mission: PublicMission): QuestWizardData | null {
+  const metadata = mission.metadata;
+  if (typeof metadata !== "object" || metadata === null) return null;
+  const quest = (metadata as Record<string, unknown>).quest;
+  if (typeof quest !== "object" || quest === null) return null;
+  return quest as QuestWizardData;
 }
 
 export async function fetchPublicMission(id: string): Promise<PublicMission | null> {

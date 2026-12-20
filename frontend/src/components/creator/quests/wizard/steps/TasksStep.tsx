@@ -1,6 +1,178 @@
 import { ChevronDown, ChevronUp, GripVertical, Plus, Trash2 } from "lucide-react";
 import { Checkbox, FieldLabel, SelectField, TextArea, TextInput } from "../fields";
-import { createTaskBlock, type TaskBlock, type TaskResponseType } from "../types";
+import {
+  createTaskBlock,
+  createTestPlanStep,
+  isTestPlanValid,
+  TEST_PLAN_MAX_STEPS,
+  type TaskBlock,
+  type TaskResponseType,
+  type TestPlanData,
+  type TestPlanNetwork,
+  type TestPlanStep,
+} from "../types";
+
+const NETWORK_LABELS: Record<TestPlanNetwork, string> = {
+  mainnet: "Mainnet",
+  testnet: "Testnet",
+  futurenet: "Futurenet",
+};
+
+const NETWORK_OPTIONS = Object.values(NETWORK_LABELS);
+
+function labelToNetwork(label: string): TestPlanNetwork {
+  const entry = Object.entries(NETWORK_LABELS).find(([, value]) => value === label);
+  return (entry?.[0] as TestPlanNetwork) ?? "testnet";
+}
+
+function TestPlanEditor({
+  testPlan,
+  onChange,
+}: {
+  testPlan: TestPlanData;
+  onChange: (testPlan: TestPlanData) => void;
+}) {
+  const updateStep = (id: string, patch: Partial<TestPlanStep>) => {
+    onChange({
+      ...testPlan,
+      steps: testPlan.steps.map((step) =>
+        step.id === id ? { ...step, ...patch } : step,
+      ),
+    });
+  };
+
+  const removeStep = (id: string) => {
+    onChange({ ...testPlan, steps: testPlan.steps.filter((step) => step.id !== id) });
+  };
+
+  const moveStep = (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= testPlan.steps.length) return;
+    const next = [...testPlan.steps];
+    [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+    onChange({ ...testPlan, steps: next });
+  };
+
+  return (
+    <div className="mb-6 flex flex-col gap-4 border border-foreground/30 bg-card/40 p-4">
+      <div>
+        <h3 className="text-sm font-semibold text-foreground">Test plan</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Tell hunters exactly what to open and what to do, step by step.
+        </p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <FieldLabel htmlFor="test-plan-app-url">App URL</FieldLabel>
+          <TextInput
+            id="test-plan-app-url"
+            value={testPlan.appUrl}
+            onChange={(appUrl) => onChange({ ...testPlan, appUrl })}
+            placeholder="https://app.example.com"
+          />
+        </div>
+        <div>
+          <FieldLabel htmlFor="test-plan-network">Network</FieldLabel>
+          <SelectField
+            id="test-plan-network"
+            value={NETWORK_LABELS[testPlan.network]}
+            onChange={(label) => onChange({ ...testPlan, network: labelToNetwork(label) })}
+            options={NETWORK_OPTIONS}
+          />
+        </div>
+      </div>
+
+      <div>
+        <FieldLabel htmlFor="test-plan-contract">Target contract (optional)</FieldLabel>
+        <TextInput
+          id="test-plan-contract"
+          value={testPlan.contractAddress}
+          onChange={(contractAddress) => onChange({ ...testPlan, contractAddress })}
+          placeholder="C..."
+        />
+      </div>
+
+      <ol className="flex flex-col gap-3">
+        {testPlan.steps.map((step, index) => (
+          <li
+            key={step.id}
+            className="border border-foreground/20 bg-background/60 p-3"
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground">
+                <GripVertical className="size-4 text-foreground/30" aria-hidden="true" />
+                STEP {index + 1}
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label={`Move step ${index + 1} up`}
+                  disabled={index === 0}
+                  onClick={() => moveStep(index, -1)}
+                  className="text-foreground/30 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  <ChevronUp className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move step ${index + 1} down`}
+                  disabled={index === testPlan.steps.length - 1}
+                  onClick={() => moveStep(index, 1)}
+                  className="text-foreground/30 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  <ChevronDown className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove step ${index + 1}`}
+                  onClick={() => removeStep(step.id)}
+                  className="ml-1 flex size-8 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-red-400"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <FieldLabel htmlFor={`test-plan-step-action-${step.id}`}>
+                  Action
+                </FieldLabel>
+                <TextInput
+                  id={`test-plan-step-action-${step.id}`}
+                  value={step.action}
+                  onChange={(action) => updateStep(step.id, { action })}
+                  placeholder="e.g. Connect Freighter and submit the form"
+                />
+              </div>
+              <div>
+                <FieldLabel htmlFor={`test-plan-step-expected-${step.id}`}>
+                  Expected result
+                </FieldLabel>
+                <TextInput
+                  id={`test-plan-step-expected-${step.id}`}
+                  value={step.expectedResult}
+                  onChange={(expectedResult) => updateStep(step.id, { expectedResult })}
+                  placeholder="e.g. A success toast appears"
+                />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      <button
+        type="button"
+        disabled={testPlan.steps.length >= TEST_PLAN_MAX_STEPS}
+        onClick={() => onChange({ ...testPlan, steps: [...testPlan.steps, createTestPlanStep()] })}
+        className="flex items-center justify-center gap-1.5 self-start border border-white/15 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <Plus className="size-4" />
+        Add step
+      </button>
+    </div>
+  );
+}
 
 const RESPONSE_TYPE_LABELS: Record<TaskResponseType, string> = {
   paragraph: "Paragraph",
@@ -21,9 +193,13 @@ function labelToResponseType(label: string): TaskResponseType {
 export default function TasksStep({
   tasks,
   onChange,
+  testPlan,
+  onTestPlanChange,
 }: {
   tasks: TaskBlock[];
   onChange: (tasks: TaskBlock[]) => void;
+  testPlan: TestPlanData;
+  onTestPlanChange: (testPlan: TestPlanData) => void;
 }) {
   const updateTask = (id: string, patch: Partial<TaskBlock>) => {
     onChange(tasks.map((task) => (task.id === id ? { ...task, ...patch } : task)));
@@ -43,6 +219,8 @@ export default function TasksStep({
 
   return (
     <div className="flex flex-col gap-4">
+      <TestPlanEditor testPlan={testPlan} onChange={onTestPlanChange} />
+
       <p className="text-sm text-muted-foreground">
         Use clear questions and only request evidence that is useful for
         review.
@@ -149,6 +327,10 @@ export default function TasksStep({
   );
 }
 
-export function isTasksStepValid(tasks: TaskBlock[]): boolean {
-  return tasks.length > 0 && tasks.every((task) => task.title.trim().length > 0);
+export function isTasksStepValid(tasks: TaskBlock[], testPlan: TestPlanData): boolean {
+  return (
+    tasks.length > 0 &&
+    tasks.every((task) => task.title.trim().length > 0) &&
+    isTestPlanValid(testPlan)
+  );
 }

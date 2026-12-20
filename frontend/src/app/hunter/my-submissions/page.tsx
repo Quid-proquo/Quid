@@ -19,6 +19,7 @@ import { PendingBadge } from "@/components/ui/PendingBadge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SkeletonList } from "@/components/ui/skeleton-list";
 import { SubmissionTimeline } from "@/features/hunters/SubmissionTimeline";
+import CommentThread from "@/features/comments/CommentThread";
 import {
   SUBMISSION_TABS,
   getSubmissionAction,
@@ -145,7 +146,38 @@ function PrimaryAction({ submission }: { submission: MySubmission }) {
   );
 }
 
-function SubmissionItem({ submission }: { submission: MySubmission }) {
+function SubmissionItem({
+  submission,
+  viewerAddress,
+}: {
+  submission: MySubmission;
+  viewerAddress: string | null;
+}) {
+  const [showComments, setShowComments] = useState(false);
+
+  const commentsToggle = (
+    <button
+      type="button"
+      onClick={() => setShowComments((prev) => !prev)}
+      aria-expanded={showComments}
+      className="inline-flex items-center gap-1 text-xs font-bold uppercase text-muted-foreground hover:text-foreground"
+    >
+      <MessageCircle className="size-3.5" />
+      {showComments ? "Hide" : "Comments"}
+      {submission.unreadCommentCount ? ` (${submission.unreadCommentCount} new)` : ""}
+    </button>
+  );
+
+  const thread = showComments ? (
+    <div className="mt-4">
+      <CommentThread
+        submissionId={submission.id}
+        viewerAddress={viewerAddress}
+        viewerRole="hunter"
+      />
+    </div>
+  ) : null;
+
   return (
     <>
       <article className="hidden border-b border-foreground/20 py-6 md:block">
@@ -162,12 +194,7 @@ function SubmissionItem({ submission }: { submission: MySubmission }) {
                 status={submission.status}
                 reason={submission.rejectionReason}
               />
-              {submission.unreadCommentCount ? (
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-foreground">
-                  <MessageCircle className="size-3" />
-                  {submission.unreadCommentCount} new
-                </span>
-              ) : null}
+              {commentsToggle}
             </div>
             <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
               <CalendarDays className="size-4" />
@@ -187,6 +214,7 @@ function SubmissionItem({ submission }: { submission: MySubmission }) {
               submission={submission}
               className="mt-6 grid gap-3 sm:grid-cols-4"
             />
+            {thread}
           </div>
           <div className="flex flex-col items-start justify-between gap-4">
             <div className="text-right">
@@ -221,17 +249,13 @@ function SubmissionItem({ submission }: { submission: MySubmission }) {
             status={submission.status}
             reason={submission.rejectionReason}
           />
-          {submission.unreadCommentCount ? (
-            <span className="inline-flex items-center gap-1 text-xs font-bold">
-              <MessageCircle className="size-3" />
-              {submission.unreadCommentCount} new
-            </span>
-          ) : null}
+          {commentsToggle}
         </div>
         <SubmissionTimeline
           submission={submission}
           className="mt-5 grid gap-3"
         />
+        {thread}
         <div className="mt-5">
           <PrimaryAction submission={submission} />
         </div>
@@ -438,7 +462,11 @@ export default function MySubmissionsPage() {
       ) : (
         <div className="mt-6 grid gap-4">
           {visible.map((submission) => (
-            <SubmissionItem key={submission.id} submission={submission} />
+            <SubmissionItem
+              key={submission.id}
+              submission={submission}
+              viewerAddress={publicKey ?? null}
+            />
           ))}
         </div>
       )}

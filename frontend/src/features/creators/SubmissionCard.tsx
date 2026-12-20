@@ -3,8 +3,11 @@
 import Image from "next/image";
 import { Submission } from "@/app/hooks/useQuestData";
 import { useState } from "react";
+import { MessageCircle } from "lucide-react";
 import { toast } from "@/context/ToastContext";
 import { ComingSoonBadge } from "@/components/ui/coming-soon";
+import CommentThread from "@/features/comments/CommentThread";
+import { useWallet } from "@/context/WalletProvider";
 
 export default function SubmissionCard({
   submission,
@@ -33,7 +36,9 @@ export default function SubmissionCard({
   approveDisabledReason?: string;
 }) {
   const [selectWinner, setSelectWinner] = useState<Record<string, boolean>>({});
+  const [showComments, setShowComments] = useState(false);
   const isWinnerSelected = selectWinner[submission.id] || isApproved;
+  const { publicKey } = useWallet();
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -154,6 +159,16 @@ export default function SubmissionCard({
 
               <button
                 type="button"
+                onClick={() => setShowComments((prev) => !prev)}
+                className="flex items-center gap-1 rounded-full p-1 md:p-2 text-muted-foreground transition-colors hover:text-foreground"
+                aria-expanded={showComments}
+                aria-label="Toggle comment thread"
+              >
+                <MessageCircle className="size-4 md:size-5" />
+              </button>
+
+              <button
+                type="button"
                 onClick={() =>
                   setSelectWinner((prev) => {
                     const isNowSelected = !prev[submission.id];
@@ -188,6 +203,15 @@ export default function SubmissionCard({
             </div>
           </div>
         </div>
+        {showComments ? (
+          <div className="mt-4 px-2 md:px-4">
+            <CommentThread
+              submissionId={submission.id}
+              viewerAddress={publicKey ?? null}
+              viewerRole="creator"
+            />
+          </div>
+        ) : null}
       </div>
     </div>
   );
