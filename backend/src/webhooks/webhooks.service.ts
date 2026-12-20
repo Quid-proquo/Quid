@@ -20,6 +20,7 @@ export class WebhooksService {
   async create(
     ownerAddress: string,
     body: { url: string; events: string[]; missionId?: string },
+    context?: AuditRequestContext,
   ) {
     const existing = await (this.prisma as any).webhookSubscription.count({
       where: { ownerAddress },
@@ -65,6 +66,7 @@ export class WebhooksService {
       active?: boolean;
       missionId?: string | null;
     },
+    context?: AuditRequestContext,
   ) {
     const sub = await this.getOwned(ownerAddress, id);
     if (body.url) await this.assertSafeUrl(body.url);
