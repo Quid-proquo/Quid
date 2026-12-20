@@ -16,7 +16,10 @@ const EMAIL_TOKEN_TTL_MS = 30 * 60 * 1000;
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /**
    * Issue #331: the profile a signed-in client reads its role from.
