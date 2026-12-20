@@ -22,6 +22,12 @@ pub trait Store {
     fn get_mission_owner(env: Env, mission_id: u64) -> Address;
 }
 
+/// Read-only subset of `quid-probe` used to verify a hunter interaction.
+#[contractclient(name = "ProbeClient")]
+pub trait Probe {
+    fn has_interaction(env: Env, hunter: Address, function: String) -> bool;
+}
+
 fn extend(env: &Env, key: &DataKey) {
     env.storage()
         .persistent()
@@ -130,6 +136,78 @@ impl QuidProofRegistry {
         Ok(())
     }
 
+    /// Configure or clear (`None`) the probe that can prove a mission interaction.
+    /// Only the mission owner may change this setting, so the store must be configured.
+    pub fn set_mission_probe(
+        env: Env,
+        caller: Address,
+        mission_id: u64,
+        probe: Option<Address>,
+    ) -> Result<(), ProofError> {
+        caller.require_auth();
+        let store: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::StoreContract)
+            .ok_or(ProofError::StoreNotSet)?;
+        let owner = StoreClient::new(&env, &store).get_mission_owner(&mission_id);
+        if caller != owner {
+            return Err(ProofError::NotAuthorized);
+        }
+
+        let key = DataKey::MissionProbe(mission_id);
+        if let Some(probe) = probe {
+            env.storage().persistent().set(&key, &probe);
+            extend(&env, &key);
+        } else {
+            env.storage().persistent().remove(&key);
+        }
+        Ok(())
+    }
+
+    /// Accept a hunter's interaction when the mission's configured probe confirms it.
+    pub fn claim_probe_proof(
+        env: Env,
+        mission_id: u64,
+        hunter: Address,
+        function: String,
+    ) -> Result<(), ProofError> {
+        hunter.require_auth();
+        let probe: Address = env
+            .storage()
+            .persistent()
+            .get(&DataKey::MissionProbe(mission_id))
+            .ok_or(ProofError::ProbeNotConfigured)?;
+        if !ProbeClient::new(&env, &probe).has_interaction(&hunter, &function) {
+            return Err(ProofError::ProbeInteractionMissing);
+        }
+
+        // Probe proofs have no transaction hash. Use the function's XDR hash as
+        // a stable record id; mission and hunter are already part of the key.
+        let tx_hash: BytesN<32> = env.crypto().sha256(&function.to_xdr(&env)).into();
+        let proof_key = DataKey::Proof(mission_id, hunter.clone(), tx_hash.clone());
+        if env.storage().persistent().has(&proof_key) {
+            return Err(ProofError::Replay);
+        }
+
+        let record = ProofRecord {
+            mission_id,
+            hunter: hunter.clone(),
+            tx_hash,
+            data_cid: String::from_str(&env, ""),
+            attestation_count: 0,
+            valid: true,
+            source: ProofSource::Probe,
+        };
+        env.storage().persistent().set(&proof_key, &record);
+        extend(&env, &proof_key);
+
+        let valid_key = DataKey::ValidProof(mission_id, hunter);
+        env.storage().persistent().set(&valid_key, &true);
+        extend(&env, &valid_key);
+        Ok(())
+    }
+
     pub fn get_mission_threshold(env: Env, mission_id: u64) -> u32 {
         env.storage()
             .persistent()
@@ -147,7 +225,15 @@ impl QuidProofRegistry {
     ) -> Result<(), ProofError> {
         verifier.require_auth();
         Self::assert_verifier(&env, &verifier)?;
-        Self::add_attestation(&env, mission_id, &hunter, &tx_hash, &data_cid, &verifier)
+        Self::add_attestation(
+            &env,
+            mission_id,
+            &hunter,
+            &tx_hash,
+            &data_cid,
+            &verifier,
+            ProofSource::Verifier,
+        )
     }
 
     pub fn submit_signed_proof(
@@ -181,7 +267,15 @@ impl QuidProofRegistry {
         };
         let msg = payload_message(&env, &payload);
         env.crypto().ed25519_verify(&key, &msg, &signature);
-        Self::add_attestation(&env, mission_id, &hunter, &tx_hash, &data_cid, &verifier)
+        Self::add_attestation(
+            &env,
+            mission_id,
+            &hunter,
+            &tx_hash,
+            &data_cid,
+            &verifier,
+            ProofSource::Signed,
+        )
     }
 
     pub fn has_valid_proof(env: Env, mission_id: u64, hunter: Address) -> bool {
@@ -211,6 +305,7 @@ impl QuidProofRegistry {
         tx_hash: &BytesN<32>,
         data_cid: &String,
         verifier: &Address,
+        source: ProofSource,
     ) -> Result<(), ProofError> {
         let pkey = DataKey::Proof(mission_id, hunter.clone(), tx_hash.clone());
         let akey = DataKey::Attestations(mission_id, hunter.clone(), tx_hash.clone());
@@ -241,6 +336,7 @@ impl QuidProofRegistry {
             data_cid: data_cid.clone(),
             attestation_count: count,
             valid,
+            source,
         };
         env.storage().persistent().set(&pkey, &record);
         extend(env, &pkey);

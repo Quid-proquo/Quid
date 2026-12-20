@@ -1,6 +1,14 @@
 use soroban_sdk::{contracttype, Address, BytesN, String};
 
 #[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProofSource {
+    Verifier,
+    Signed,
+    Probe,
+}
+
+#[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProofRecord {
     pub mission_id: u64,
@@ -9,6 +17,7 @@ pub struct ProofRecord {
     pub data_cid: String,
     pub attestation_count: u32,
     pub valid: bool,
+    pub source: ProofSource,
 }
 
 #[contracttype]
@@ -33,6 +42,8 @@ pub enum DataKey {
     Threshold(u64),
     /// True once attestation count meets threshold for (mission, hunter).
     ValidProof(u64, Address),
+    /// Probe contract allowed to provide proof for a mission.
+    MissionProbe(u64),
     StoreContract,
 }
 
