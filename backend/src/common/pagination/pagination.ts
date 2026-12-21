@@ -47,6 +47,33 @@ export function decodeCursor(cursor: string): CursorPayload {
   throw new BadRequestException('Invalid pagination cursor');
 }
 
+export function createdAtCursorFilter(
+  after: CursorPayload | null,
+  direction: 'asc' | 'desc' = 'desc',
+) {
+  if (!after) return null;
+
+  const createdAt = new Date(after.sortKey);
+  if (Number.isNaN(createdAt.getTime())) {
+    throw new BadRequestException('Invalid pagination cursor');
+  }
+
+  if (direction === 'desc') {
+    return {
+      OR: [
+        { createdAt: { lt: createdAt } },
+        { createdAt, id: { lt: after.id } },
+      ],
+    };
+  }
+  return {
+    OR: [
+      { createdAt: { gt: createdAt } },
+      { createdAt, id: { gt: after.id } },
+    ],
+  };
+}
+
 /**
  * Fetches `limit + 1` rows through `fetchRows` (ordered by sortKey, id) and
  * builds the standard `{ items, nextCursor, hasMore }` envelope.

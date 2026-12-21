@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { IPFS_CLIENT, IpfsClient } from './ipfs.client';
 import { ImageProcessor } from './image-processor';
+import { UploadQuotaService } from './upload-quota.service';
 import { UploadedFilePayload } from './upload.types';
 
 /** 5 MiB — large enough for a demo video, small enough to bound pin costs. */
@@ -57,6 +58,7 @@ export class UploadService {
     @Inject(IPFS_CLIENT) private readonly ipfs: IpfsClient,
     private readonly config: ConfigService,
     private readonly imageProcessor: ImageProcessor,
+    private readonly quota: UploadQuotaService,
   ) {}
 
   /**
@@ -65,7 +67,10 @@ export class UploadService {
    * The returned CID is what gets written to Soroban, so every failure mode
    * here throws — there is no locally-fabricated CID fallback.
    */
-  async uploadFile(file: UploadedFilePayload): Promise<UploadFileResult> {
+  async uploadFile(
+    file: UploadedFilePayload | undefined,
+    address: string,
+  ): Promise<UploadFileResult> {
     if (!file) {
       throw new BadRequestException('No file was uploaded');
     }
@@ -94,6 +99,10 @@ export class UploadService {
       sanitizedFilename,
     );
 
+    await this.quota.reserve(
+      address,
+      processed.body.byteLength + (processed.thumbnail?.body.byteLength ?? 0),
+    );
     const { cid, size } = await this.ipfs.pin({
       body: processed.body,
       filename: sanitizedFilename,
@@ -125,7 +134,10 @@ export class UploadService {
   }
 
   /** Pin a JSON document and return its real CID. */
-  async uploadJson(payload: unknown): Promise<UploadJsonResult> {
+  async uploadJson(
+    payload: unknown,
+    address: string,
+  ): Promise<UploadJsonResult> {
     const json = JSON.stringify(payload ?? {});
     const body = Buffer.from(json, 'utf8');
     const maxBytes = this.maxBytes();
@@ -142,6 +154,7 @@ export class UploadService {
       );
     }
 
+    await this.quota.reserve(address, body.byteLength);
     const { cid, size } = await this.ipfs.pin({
       body,
       filename: JSON_FILENAME,

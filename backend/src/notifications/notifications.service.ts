@@ -9,6 +9,11 @@ import {
 } from './notification-channel';
 import { InAppChannel } from './in-app.channel';
 import { WebhookChannel } from './webhook.channel';
+import {
+  createdAtCursorFilter,
+  paginate,
+  type CursorPageQueryDto,
+} from '../common/pagination/pagination';
 
 export type NotificationType =
   'SUBMISSION_PAID' | 'SUBMISSION_REJECTED' | 'MISSION_DEADLINE_REMINDER';
@@ -115,6 +120,41 @@ export class NotificationsService {
       );
       return null;
     }
+  }
+
+  async listForRecipient(
+    recipientAddress: string,
+    query: CursorPageQueryDto,
+  ) {
+    const where = { recipientAddress };
+    const [page, totalCount] = await Promise.all([
+      paginate(
+        query,
+        (notification) => notification.createdAt.toISOString(),
+        ({ take, after }) => {
+          const cursorFilter = createdAtCursorFilter(after, 'desc');
+          return this.prisma.notification.findMany({
+            where: {
+              ...where,
+              ...(cursorFilter ? { AND: [cursorFilter] } : {}),
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take,
+            select: {
+              id: true,
+              type: true,
+              subject: true,
+              body: true,
+              createdAt: true,
+              missionId: true,
+            },
+          });
+        },
+      ),
+      this.prisma.notification.count({ where }),
+    ]);
+
+    return { ...page, totalCount };
   }
 
   /**

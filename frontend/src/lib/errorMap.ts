@@ -367,6 +367,16 @@ export const API_ERROR_MESSAGES: Record<AnyApiErrorCode, QuidErrorInfo> = {
     description: 'This conflicts with something that already exists. Refresh and try again.',
     retryable: true,
   },
+  PAYLOAD_TOO_LARGE: {
+    title: 'Upload is too large',
+    description: 'Choose a smaller file and try again.',
+    retryable: false,
+  },
+  RATE_LIMITED: {
+    title: 'Too many requests',
+    description: 'Please wait a moment before trying again.',
+    retryable: true,
+  },
   RECORD_NOT_FOUND: {
     title: 'Not found',
     description: 'The record you asked for no longer exists.',
@@ -381,6 +391,11 @@ export const API_ERROR_MESSAGES: Record<AnyApiErrorCode, QuidErrorInfo> = {
     title: 'Something went wrong on our side',
     description: 'The server hit an unexpected problem. Please try again in a moment.',
     retryable: true,
+  },
+  UPLOAD_QUOTA_EXCEEDED: {
+    title: 'Daily upload limit reached',
+    description: 'Your daily upload allowance has been used. Try again after the quota resets.',
+    retryable: false,
   },
   NETWORK_ERROR: {
     title: 'Can’t reach Quid',

@@ -203,7 +203,12 @@ export default function SubmissionCard({
           </div>
           {showReport && (
             <div id={`report-${submission.id}`} className="mx-2 border-2 border-foreground bg-card p-3 md:mx-4 md:p-4">
-              <ReportViewer submissionId={submission.id} payload={submission.payload ?? null} fallbackText={submission.content} />
+              <ReportViewer
+                submissionId={submission.id}
+                payload={submission.payload ?? null}
+                cid={submission.ipfsCid}
+                fallbackText={submission.content}
+              />
             </div>
           )}
         </div>

@@ -70,7 +70,7 @@ describe('HunterService', () => {
         hunterAddress:
           'GHUNTER1111111111111111111111111111111111111111111111111',
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         mission: {
           select: {

@@ -18,6 +18,11 @@ import { PublishDraftDto } from './dto/publish-draft.dto';
 import { AttachMissionDto } from './dto/attach-mission.dto';
 import { canTransition } from '../submissions/submission-status';
 import { AuditRequestContext, AuditService } from '../audit/audit.service';
+import {
+  createdAtCursorFilter,
+  paginate,
+  type CursorPageQueryDto,
+} from '../common/pagination/pagination';
 
 const missionListInclude = {
   owner: {
@@ -311,6 +316,7 @@ export class MissionsService {
   async getMissionSubmissions(
     missionId: string,
     ownerAddress: string,
+    query?: CursorPageQueryDto,
   ): Promise<unknown> {
     const mission = await this.prisma.mission.findUnique({
       where: { id: missionId },
@@ -327,20 +333,44 @@ export class MissionsService {
       );
     }
 
-    const submissions = await this.prisma.submission.findMany({
-      where: { missionId },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        hunter: {
-          select: {
-            address: true,
-            displayName: true,
-          },
+    const include = {
+      hunter: {
+        select: {
+          address: true,
+          displayName: true,
         },
       },
-    });
+    } as const;
 
-    return submissions;
+    if (!query || (!query.cursor && !query.limit)) {
+      return this.prisma.submission.findMany({
+        where: { missionId },
+        orderBy: { createdAt: 'desc' },
+        include,
+      });
+    }
+
+    const [page, totalCount] = await Promise.all([
+      paginate(
+        query,
+        (submission) => submission.createdAt.toISOString(),
+        ({ take, after }) => {
+          const cursorFilter = createdAtCursorFilter(after, 'desc');
+          return this.prisma.submission.findMany({
+            where: {
+              missionId,
+              ...(cursorFilter ? { AND: [cursorFilter] } : {}),
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take,
+            include,
+          });
+        },
+      ),
+      this.prisma.submission.count({ where: { missionId } }),
+    ]);
+
+    return { ...page, totalCount };
   }
 
   async approveSubmission(

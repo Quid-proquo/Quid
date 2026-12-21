@@ -1,18 +1,33 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { AlertCircle, BriefcaseBusiness, RefreshCw, Search } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { AlertCircle, BriefcaseBusiness, RefreshCw, Search, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SkeletonList } from "@/components/ui/skeleton-list";
-import type { PublicMission } from "@/lib/missions-api";
-import { usePublicMissions } from "@/lib/query/missions";
+import { CursorListControls } from "@/components/ui/CursorListControls";
+import type { MissionApiStatus, PublicMission } from "@/lib/missions-api";
+import { useMissionSearch } from "@/lib/query/missions";
+import { useCursorScrollRestoration } from "@/hooks/useCursorList";
 import { SaveButton } from "@/features/missions/SaveButton";
-
-/** Issue #326: hunter mission board, wired to `GET /missions`. */
+import {
+  MissionFilters,
+  type MissionFilterValues,
+} from "@/features/missions/MissionFilters";
 
 type BoardFilter = "all" | "open" | "completed";
+type UrlFilterKey =
+  | "q"
+  | "category"
+  | "token"
+  | "minReward"
+  | "maxReward"
+  | "network"
+  | "requiresProof"
+  | "sort"
+  | "status";
 
 interface Mission {
   id: string;
@@ -30,6 +45,13 @@ const MISSION_ICONS = [
   "/dashboard/brand2.svg",
   "/dashboard/brand3.svg",
   "/dashboard/brand4.svg",
+];
+
+const VALID_SORTS: MissionFilterValues["sort"][] = [
+  "relevance",
+  "newest",
+  "oldest",
+  "reward",
 ];
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -59,49 +81,163 @@ function mapMission(mission: PublicMission, index: number): Mission {
       (mission.owner?.address ? shortAddress(mission.owner.address) : "Quid Creator"),
     title: mission.title,
     category: typeof metadata.category === "string" ? metadata.category : "Product Mission",
-    reward: `${Number(mission.rewardAmount) || 0} XLM`,
+    reward: `${Number(mission.rewardAmount) || 0} ${mission.rewardToken}`,
     posted: `Posted ${getRelativeTime(mission.createdAt)}`,
     icon: MISSION_ICONS[index % MISSION_ICONS.length],
     status: isOpen ? "open" : "completed",
   };
 }
 
-/** `BoardFilter` -> the backend's `MissionQueryStatus`, when there is a direct mapping. */
-function filterToApiStatus(filter: BoardFilter): "OPEN" | "COMPLETED" | undefined {
-  if (filter === "open") return "OPEN";
-  if (filter === "completed") return "COMPLETED";
+function readStatus(value: string | null): MissionApiStatus | undefined {
+  if (value === "OPEN" || value === "COMPLETED") return value;
   return undefined;
 }
 
-export default function MissionBoardPage() {
-  const [filter, setFilter] = useState<BoardFilter>("all");
-  const [searchQuery, setSearchQuery] = useState("");
+function readSort(
+  value: string | null,
+  query: string,
+): MissionFilterValues["sort"] {
+  if (VALID_SORTS.includes(value as MissionFilterValues["sort"])) {
+    return value as MissionFilterValues["sort"];
+  }
+  return query ? "relevance" : "newest";
+}
 
-  // FE-085: cached per filter; search stays client-side.
-  const missionsQuery = usePublicMissions({ status: filterToApiStatus(filter), sort: "newest" });
-  const missions = useMemo(() => (missionsQuery.data ?? []).map(mapMission), [missionsQuery.data]);
-  const loading = missionsQuery.isPending || missionsQuery.isFetching;
-  const error = missionsQuery.error
-    ? missionsQuery.error instanceof Error
-      ? missionsQuery.error.message
-      : "Unable to load missions"
-    : null;
+export default function MissionBoardPage() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const serializedSearch = searchParams.toString();
+  const urlQuery = searchParams.get("q") ?? "";
+  const [searchInputState, setSearchInputState] = useState({
+    query: urlQuery,
+    value: urlQuery,
+  });
+  const searchInput =
+    searchInputState.query === urlQuery ? searchInputState.value : urlQuery;
+
+  const updateQuery = useCallback(
+    (updates: Partial<Record<UrlFilterKey, string | null>>) => {
+      const next = new URLSearchParams(serializedSearch);
+      for (const [key, value] of Object.entries(updates)) {
+        if (value === null || value === "") next.delete(key);
+        else if (value !== undefined) next.set(key, value);
+      }
+      const query = next.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    },
+    [pathname, router, serializedSearch],
+  );
+
+  useEffect(() => {
+    if (searchInput === urlQuery) return;
+    const timeout = window.setTimeout(
+      () => updateQuery({ q: searchInput.trim() || null }),
+      300,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [searchInput, updateQuery, urlQuery]);
+
+  const status = readStatus(searchParams.get("status"));
+  const filters = useMemo<MissionFilterValues>(
+    () => ({
+      category: searchParams.get("category") ?? "",
+      token: searchParams.get("token") ?? "",
+      minReward: searchParams.get("minReward") ?? "",
+      maxReward: searchParams.get("maxReward") ?? "",
+      network: searchParams.get("network") ?? "",
+      requiresProof: searchParams.get("requiresProof") === "true",
+      sort: readSort(searchParams.get("sort"), urlQuery),
+    }),
+    [searchParams, urlQuery],
+  );
+  const boardFilter: BoardFilter =
+    status === "OPEN" ? "open" : status === "COMPLETED" ? "completed" : "all";
+
+  const missionParams = useMemo(
+    () => ({
+      q: urlQuery || undefined,
+      category: filters.category || undefined,
+      token: filters.token || undefined,
+      minReward: filters.minReward || undefined,
+      maxReward: filters.maxReward || undefined,
+      network: filters.network || undefined,
+      requiresProof: filters.requiresProof ? true : undefined,
+      sort: filters.sort,
+      status,
+    }),
+    [
+      filters.category,
+      filters.maxReward,
+      filters.minReward,
+      filters.network,
+      filters.requiresProof,
+      filters.sort,
+      filters.token,
+      status,
+      urlQuery,
+    ],
+  );
+  const missionsQuery = useMissionSearch(missionParams);
+  const mappedMissions = useMemo(
+    () => missionsQuery.items.map(mapMission),
+    [missionsQuery.items],
+  );
+  useCursorScrollRestoration(
+    "quid:scroll:hunter-mission-board",
+    missionsQuery.isFetched,
+  );
+
+  const activeFilters = useMemo(() => {
+    const entries: { key: UrlFilterKey; label: string }[] = [];
+    if (urlQuery) entries.push({ key: "q", label: `Search: ${urlQuery}` });
+    if (status) entries.push({ key: "status", label: `Status: ${status.toLowerCase()}` });
+    if (filters.category) entries.push({ key: "category", label: `Category: ${filters.category}` });
+    if (filters.token) entries.push({ key: "token", label: `Token: ${filters.token}` });
+    if (filters.minReward) entries.push({ key: "minReward", label: `Min reward: ${filters.minReward}` });
+    if (filters.maxReward) entries.push({ key: "maxReward", label: `Max reward: ${filters.maxReward}` });
+    if (filters.network) entries.push({ key: "network", label: `Network: ${filters.network}` });
+    if (filters.requiresProof) entries.push({ key: "requiresProof", label: "Requires proof" });
+    if (searchParams.has("sort")) entries.push({ key: "sort", label: `Sort: ${filters.sort}` });
+    return entries;
+  }, [filters, searchParams, status, urlQuery]);
+
+  const onFilterChange = (changes: Partial<MissionFilterValues>) => {
+    const updates: Partial<Record<UrlFilterKey, string | null>> = {};
+    for (const [key, value] of Object.entries(changes)) {
+      updates[key as UrlFilterKey] =
+        typeof value === "boolean" ? (value ? "true" : null) : value || null;
+    }
+    updateQuery(updates);
+  };
+
+  const clearFilters = () => {
+    setSearchInputState({ query: urlQuery, value: "" });
+    updateQuery({
+      q: null,
+      category: null,
+      token: null,
+      minReward: null,
+      maxReward: null,
+      network: null,
+      requiresProof: null,
+      sort: null,
+      status: null,
+    });
+  };
 
   const handleRefresh = () => {
     void missionsQuery.refetch();
   };
 
-  const filteredMissions = missions.filter((m) => {
-    const matchesSearch =
-      m.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      m.brand.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesSearch;
-  });
+  const errorMessage =
+    missionsQuery.error instanceof Error
+      ? missionsQuery.error.message
+      : "Unable to load missions";
 
   return (
     <div className="min-h-screen bg-background brutal-grid-bg px-5 py-8 text-foreground sm:px-8 lg:px-12">
       <div className="mx-auto max-w-6xl">
-        {/* Header */}
         <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.24em] text-foreground/70">
@@ -111,134 +247,176 @@ export default function MissionBoardPage() {
               Mission Board
             </h1>
             <p className="mt-2 text-sm text-muted-foreground sm:text-base">
-              Browse open missions from Stellar builders, test their dApps, and earn rewards.
+              Search and filter Stellar missions, then share a link to your results.
             </p>
           </div>
           <button
             type="button"
             onClick={handleRefresh}
-            className="inline-flex items-center gap-2 brutal-border brutal-shadow bg-card px-4 py-2 text-sm font-bold uppercase tracking-wide hover:bg-muted"
+            className="inline-flex min-h-11 items-center gap-2 brutal-border brutal-shadow bg-card px-4 py-2 text-sm font-bold uppercase tracking-wide hover:bg-muted"
           >
             <RefreshCw className="size-4" />
             Refresh
           </button>
         </div>
 
-        {/* Controls */}
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex gap-2">
-            {(["all", "open", "completed"] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setFilter(tab)}
-                className={`brutal-border px-4 py-1.5 text-xs font-bold uppercase tracking-wider transition-transform ${
-                  filter === tab
-                    ? "bg-primary text-primary-foreground brutal-shadow"
-                    : "bg-card text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {tab}
-              </button>
-            ))}
-          </div>
+        <div className="grid gap-6 md:grid-cols-[250px_minmax(0,1fr)]">
+          <MissionFilters
+            values={filters}
+            onChange={onFilterChange}
+            onClear={clearFilters}
+            activeCount={activeFilters.length}
+          />
 
-          <div className="relative w-full max-w-xs">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search missions or creators..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full brutal-border bg-card py-2 pl-9 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-            />
-          </div>
-        </div>
-
-        {/* Content Area */}
-        <div className="mt-6">
-          {loading ? (
-            <SkeletonList count={4} variant="mission" />
-          ) : error ? (
-            <div className="flex flex-col items-center py-12 text-center">
-              <AlertCircle className="mb-3 size-6 text-red-400" />
-              <p className="text-sm text-red-300">{error}</p>
-              <button
-                type="button"
-                onClick={handleRefresh}
-                className="mt-4 brutal-border bg-card px-4 py-2 text-sm font-bold uppercase hover:bg-muted"
-              >
-                Try again
-              </button>
+          <main className="min-w-0">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="relative min-w-0 flex-1">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="search"
+                  aria-label="Search missions"
+                  placeholder="Search missions or creators..."
+                  value={searchInput}
+                  onChange={(event) =>
+                    setSearchInputState({
+                      query: urlQuery,
+                      value: event.target.value,
+                    })
+                  }
+                  className="min-h-11 w-full brutal-border bg-card py-2 pl-9 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+              <div className="flex gap-2">
+                {(["all", "open", "completed"] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    aria-pressed={boardFilter === tab}
+                    onClick={() =>
+                      updateQuery({
+                        status:
+                          tab === "open" ? "OPEN" : tab === "completed" ? "COMPLETED" : null,
+                      })
+                    }
+                    className={`min-h-11 brutal-border px-3 text-xs font-bold uppercase tracking-wider transition-transform ${
+                      boardFilter === tab
+                        ? "bg-primary text-primary-foreground brutal-shadow"
+                        : "bg-card text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
             </div>
-          ) : filteredMissions.length === 0 ? (
-            <EmptyState
-              title={searchQuery ? "No missions match your search" : "No missions available"}
-              description={
-                searchQuery
-                  ? `No missions found matching "${searchQuery}". Try a different search term or clear the filter.`
-                  : "There are currently no missions listed in this category. Check back soon for new missions."
-              }
-              variant="card"
-              action={
-                searchQuery
-                  ? {
-                      label: "Clear Search",
-                      onClick: () => setSearchQuery(""),
-                    }
-                  : {
-                      label: "View All Missions",
-                      onClick: () => {
-                        setFilter("all");
-                        setSearchQuery("");
-                      },
-                    }
-              }
-            />
-          ) : (
-            <div className="space-y-4">
-              {filteredMissions.map((mission) => (
-                <article
-                  key={mission.id}
-                  className="grid gap-4 brutal-border brutal-shadow bg-card p-4 transition-transform hover:translate-x-[-1px] hover:translate-y-[-1px] sm:grid-cols-[80px_1fr_auto] sm:items-center"
+
+            {activeFilters.length > 0 && (
+              <div className="mb-5 flex flex-wrap items-center gap-2" aria-label="Active filters">
+                {activeFilters.map((filter) => (
+                  <button
+                    key={filter.key}
+                    type="button"
+                    onClick={() => updateQuery({ [filter.key]: null })}
+                    className="inline-flex min-h-9 items-center gap-1 brutal-border bg-card px-2.5 text-xs font-bold"
+                    aria-label={`Remove ${filter.label} filter`}
+                  >
+                    {filter.label}
+                    <X className="size-3" aria-hidden="true" />
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="min-h-9 px-2 text-xs font-bold uppercase underline underline-offset-4"
                 >
-                  <Image
-                    src={mission.icon}
-                    alt={mission.brand}
-                    width={80}
-                    height={80}
-                    className="size-16 brutal-border object-cover sm:size-20"
-                  />
-                  <div className="min-w-0">
-                    <h2 className="truncate text-xl font-bold">{mission.title}</h2>
-                    <p className="text-sm text-muted-foreground">{mission.brand}</p>
-                    <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                      <span className="flex items-center gap-1 font-semibold text-foreground/80">
-                        <BriefcaseBusiness className="size-3.5" />
-                        {mission.category}
-                      </span>
-                      <span>{mission.posted}</span>
-                      <span className="uppercase">{mission.status}</span>
-                    </div>
-                  </div>
-                  <div className="flex flex-col gap-2 sm:items-end">
-                    <div className="flex items-center gap-2">
-                      <span className="text-2xl font-black text-foreground">
-                        {mission.reward}
-                      </span>
-                      <SaveButton missionId={mission.id} missionTitle={mission.title} compact />
-                    </div>
-                    <Link
-                      href="/hunter"
-                      className="inline-flex items-center justify-center brutal-border brutal-shadow bg-primary px-4 py-2 text-xs font-bold uppercase tracking-wider text-primary-foreground hover:opacity-95"
+                  Clear all
+                </button>
+              </div>
+            )}
+
+            {missionsQuery.isPending ? (
+              <SkeletonList count={4} variant="mission" />
+            ) : missionsQuery.isError && mappedMissions.length === 0 ? (
+              <div className="flex flex-col items-center py-12 text-center">
+                <AlertCircle className="mb-3 size-6 text-red-400" />
+                <p className="text-sm text-red-300">{errorMessage}</p>
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  className="mt-4 min-h-11 brutal-border bg-card px-4 text-sm font-bold uppercase hover:bg-muted"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : mappedMissions.length === 0 ? (
+              <EmptyState
+                title={activeFilters.length ? "No missions match these filters" : "No missions available"}
+                description={
+                  activeFilters.length
+                    ? "Try loosening your filters or clearing them to see more missions."
+                    : "There are currently no missions listed. Check back soon for new missions."
+                }
+                variant="card"
+                action={
+                  activeFilters.length
+                    ? { label: "Clear filters", onClick: clearFilters }
+                    : undefined
+                }
+              />
+            ) : (
+              <>
+                <div className="space-y-4">
+                  {mappedMissions.map((mission) => (
+                    <article
+                      key={mission.id}
+                      className="grid gap-4 brutal-border brutal-shadow bg-card p-4 transition-transform hover:translate-x-[-1px] hover:translate-y-[-1px] sm:grid-cols-[80px_1fr_auto] sm:items-center"
                     >
-                      View Details
-                    </Link>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
+                      <Image
+                        src={mission.icon}
+                        alt={mission.brand}
+                        width={80}
+                        height={80}
+                        className="size-16 brutal-border object-cover sm:size-20"
+                      />
+                      <div className="min-w-0">
+                        <h2 className="truncate text-xl font-bold">{mission.title}</h2>
+                        <p className="text-sm text-muted-foreground">{mission.brand}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                          <span className="flex items-center gap-1 font-semibold text-foreground/80">
+                            <BriefcaseBusiness className="size-3.5" />
+                            {mission.category}
+                          </span>
+                          <span>{mission.posted}</span>
+                          <span className="uppercase">{mission.status}</span>
+                        </div>
+                      </div>
+                      <div className="flex flex-col gap-2 sm:items-end">
+                        <div className="flex items-center gap-2">
+                          <span className="text-2xl font-black text-foreground">
+                            {mission.reward}
+                          </span>
+                          <SaveButton missionId={mission.id} missionTitle={mission.title} compact />
+                        </div>
+                        <Link
+                          href={`/missions/${encodeURIComponent(mission.id)}`}
+                          className="inline-flex min-h-11 items-center justify-center brutal-border brutal-shadow bg-primary px-4 py-2 text-xs font-bold uppercase tracking-wider text-primary-foreground hover:opacity-95"
+                        >
+                          View Details
+                        </Link>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+                <CursorListControls
+                  hasNextPage={Boolean(missionsQuery.hasNextPage)}
+                  isFetchingNextPage={missionsQuery.isFetchingNextPage}
+                  isFetchNextPageError={missionsQuery.isFetchNextPageError}
+                  error={missionsQuery.error}
+                  fetchNextPage={missionsQuery.fetchNextPage}
+                />
+              </>
+            )}
+          </main>
         </div>
       </div>
     </div>

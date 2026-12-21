@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useWallet } from "@/context/WalletProvider";
-import { Bell, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useState } from "react";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 
 const topNavItems = [
   {
@@ -54,7 +55,7 @@ export default function TopNav() {
         </nav>
 
         <div className="ml-auto flex items-center gap-4 text-sm font-semibold">
-          <Bell className="hidden size-5 text-foreground sm:block" />
+          <NotificationBell />
           <div className="relative">
             <button
               type="button"

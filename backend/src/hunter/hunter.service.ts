@@ -6,6 +6,12 @@ import {
 import { SubmissionStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditRequestContext, AuditService } from '../audit/audit.service';
+import {
+  createdAtCursorFilter,
+  paginate,
+  type CursorPageQueryDto,
+} from '../common/pagination/pagination';
+import type { HunterSubmissionFilter } from './dto/hunter-submissions-query.dto';
 
 /**
  * Hunter-scoped reads. Issue #327: backs the "My Submissions" screen with real
@@ -23,23 +29,59 @@ export class HunterService {
    * mission attached for the UI to render a status list that links back to the
    * quest (title, reward, current mission state).
    */
-  async getMySubmissions(hunterAddress: string): Promise<unknown> {
-    return this.prisma.submission.findMany({
-      where: { hunterAddress },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        mission: {
-          select: {
-            id: true,
-            title: true,
-            status: true,
-            rewardToken: true,
-            rewardAmount: true,
-            ownerAddress: true,
-          },
+  async getMySubmissions(
+    hunterAddress: string,
+    query?: CursorPageQueryDto & { status?: HunterSubmissionFilter },
+  ): Promise<unknown> {
+    const where = {
+      hunterAddress,
+      ...(query?.status && query.status !== 'DISPUTED'
+        ? { status: query.status }
+        : {}),
+      ...(query?.status === 'DISPUTED' ? { disputes: { some: {} } } : {}),
+    };
+    const include = {
+      mission: {
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          rewardToken: true,
+          rewardAmount: true,
+          ownerAddress: true,
         },
       },
-    });
+    } as const;
+
+    if (!query || (!query.cursor && !query.limit)) {
+      return this.prisma.submission.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        include,
+      });
+    }
+
+    const [page, totalCount] = await Promise.all([
+      paginate(
+        query,
+        (submission) => submission.createdAt.toISOString(),
+        ({ take, after }) => {
+          const cursorFilter = createdAtCursorFilter(after, 'desc');
+          return this.prisma.submission.findMany({
+            where: {
+              ...where,
+              ...(cursorFilter ? { AND: [cursorFilter] } : {}),
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take,
+            include,
+          });
+        },
+      ),
+      this.prisma.submission.count({ where }),
+    ]);
+
+    return { ...page, totalCount };
   }
 
   async getClaimables(hunterAddress: string): Promise<unknown> {

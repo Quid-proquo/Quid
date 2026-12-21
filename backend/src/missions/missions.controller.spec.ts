@@ -8,6 +8,8 @@ import {
 } from './dto/list-missions-query.dto';
 import { SaveDraftDto } from './dto/save-draft.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { MissionSearchService } from './search/mission-search.service';
+import { SearchMissionsQueryDto } from './search/search-missions-query.dto';
 
 describe('MissionsController', () => {
   let controller: MissionsController;
@@ -24,6 +26,7 @@ describe('MissionsController', () => {
     publishDraft: jest.Mock;
     attachMission: jest.Mock;
   };
+  let missionSearchService: { search: jest.Mock };
 
   beforeEach(() => {
     missionsService = {
@@ -39,10 +42,25 @@ describe('MissionsController', () => {
       publishDraft: jest.fn(),
       attachMission: jest.fn(),
     };
+    missionSearchService = { search: jest.fn() };
 
     controller = new MissionsController(
       missionsService as unknown as MissionsService,
+      missionSearchService as unknown as MissionSearchService,
     );
+  });
+
+  it('delegates mission search to the search service with cursor filters', async () => {
+    const query: SearchMissionsQueryDto = {
+      q: 'wallet',
+      category: 'DeFi',
+      limit: 20,
+    };
+    const page = { items: [{ id: 'mission-1' }], nextCursor: null, hasMore: false };
+    missionSearchService.search.mockResolvedValue(page);
+
+    await expect(controller.search(query)).resolves.toEqual(page);
+    expect(missionSearchService.search).toHaveBeenCalledWith(query);
   });
 
   it('forwards the public list query to the service unchanged', async () => {
@@ -69,6 +87,7 @@ describe('MissionsController', () => {
     expect(missionsService.getMissionSubmissions).toHaveBeenCalledWith(
       'mission-1',
       '0xabc',
+      undefined,
     );
   });
 

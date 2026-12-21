@@ -6,6 +6,7 @@ import {
   type PublicMission,
 } from "@/lib/missions-api";
 import { HttpError } from "@/lib/api/http-error";
+import { parseCursorPage, type CursorPage } from "@/lib/cursor-pagination";
 
 export { HttpError };
 
@@ -22,6 +23,7 @@ export { HttpError };
 
 export type MissionApiStatus = PublicMission["status"];
 export type SubmissionApiStatus = "PENDING" | "APPROVED" | "REJECTED" | "PAID";
+export type HunterSubmissionFilter = SubmissionApiStatus | "DISPUTED";
 
 export interface MissionDetailDto {
   id: string;
@@ -85,8 +87,22 @@ export const api = {
     mine(address: string): Promise<MyMissionDto[]> {
       return authedGet<MyMissionDto[]>("/missions/me", address, "your missions");
     },
-    submissions(id: string, address: string): Promise<MissionSubmissionDto[]> {
-      return authedGet<MissionSubmissionDto[]>(`/missions/${enc(id)}/submissions`, address, "submissions");
+    async submissions(
+      id: string,
+      address: string,
+      cursor: string | null = null,
+      signal?: AbortSignal,
+      limit = 20,
+    ): Promise<CursorPage<MissionSubmissionDto>> {
+      const query = new URLSearchParams({ limit: String(limit) });
+      if (cursor) query.set("cursor", cursor);
+      const response = await apiFetch(`/missions/${enc(id)}/submissions?${query}`, {
+        address,
+        ...(signal ? { init: { signal } } : {}),
+      });
+      return parseCursorPage<MissionSubmissionDto>(
+        await readJson<unknown>(response, "submissions"),
+      );
     },
   },
   hunter: {
@@ -94,8 +110,39 @@ export const api = {
      * Uses the stored session only (no lazy sign-in): the page asks the hunter
      * to re-authenticate explicitly when it has expired.
      */
-    async mySubmissions<T>(address: string): Promise<T[]> {
-      return readJson<T[]>(await apiFetch("/hunter/my-submissions", { address }), "submissions");
+    async mySubmissions<T>(
+      address: string,
+      cursor: string | null,
+      signal: AbortSignal,
+      status?: HunterSubmissionFilter,
+    ): Promise<CursorPage<T>> {
+      const query = new URLSearchParams({ limit: "20" });
+      if (cursor) query.set("cursor", cursor);
+      if (status) query.set("status", status);
+      const response = await apiFetch(`/hunter/my-submissions?${query}`, {
+        address,
+        init: { signal },
+      });
+      return parseCursorPage<T>(
+        await readJson<unknown>(response, "submissions"),
+      );
+    },
+  },
+  notifications: {
+    async mine<T>(
+      address: string,
+      cursor: string | null,
+      signal: AbortSignal,
+    ): Promise<CursorPage<T>> {
+      const query = new URLSearchParams({ limit: "20" });
+      if (cursor) query.set("cursor", cursor);
+      const response = await apiFetch(`/notifications/me?${query}`, {
+        address,
+        init: { signal },
+      });
+      return parseCursorPage<T>(
+        await readJson<unknown>(response, "notifications"),
+      );
     },
   },
 };

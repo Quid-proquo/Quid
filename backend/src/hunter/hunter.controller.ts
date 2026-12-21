@@ -1,8 +1,17 @@
-import { Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { HunterService } from './hunter.service';
 import { AuditRequestContext } from '../audit/audit.service';
+import { HunterSubmissionsQueryDto } from './dto/hunter-submissions-query.dto';
 
 interface AuthenticatedRequest extends Request {
   user: {
@@ -19,8 +28,11 @@ export class HunterController {
   // JWT, never from the caller, so a hunter can only read their own rows.
   @UseGuards(JwtAuthGuard)
   @Get('my-submissions')
-  mySubmissions(@Req() req: AuthenticatedRequest): Promise<unknown> {
-    return this.hunterService.getMySubmissions(req.user.address);
+  mySubmissions(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: HunterSubmissionsQueryDto,
+  ): Promise<unknown> {
+    return this.hunterService.getMySubmissions(req.user.address, query);
   }
 
   @UseGuards(JwtAuthGuard)

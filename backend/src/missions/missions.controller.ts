@@ -19,6 +19,9 @@ import { AttachMissionDto } from './dto/attach-mission.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Prisma } from '@prisma/client';
 import { AuditRequestContext } from '../audit/audit.service';
+import { MissionSearchService } from './search/mission-search.service';
+import { SearchMissionsQueryDto } from './search/search-missions-query.dto';
+import { CursorPageQueryDto } from '../common/pagination/pagination';
 
 interface AuthenticatedRequest extends Request {
   user: {
@@ -29,11 +32,19 @@ interface AuthenticatedRequest extends Request {
 
 @Controller('missions')
 export class MissionsController {
-  constructor(private readonly missionsService: MissionsService) {}
+  constructor(
+    private readonly missionsService: MissionsService,
+    private readonly missionSearchService: MissionSearchService,
+  ) {}
 
   @Get()
   list(@Query() query: ListMissionsQueryDto): Promise<unknown> {
     return this.missionsService.listPublicMissions(query);
+  }
+
+  @Get('search')
+  search(@Query() query: SearchMissionsQueryDto): Promise<unknown> {
+    return this.missionSearchService.search(query);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -67,8 +78,13 @@ export class MissionsController {
   submissions(
     @Param('id') id: string,
     @Req() req: AuthenticatedRequest,
-  ): Promise<any> {
-    return this.missionsService.getMissionSubmissions(id, req.user.address);
+    @Query() query: CursorPageQueryDto,
+  ): Promise<unknown> {
+    return this.missionsService.getMissionSubmissions(
+      id,
+      req.user.address,
+      query,
+    );
   }
 
   @Post(':missionId/submissions/:id/approve')

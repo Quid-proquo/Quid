@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { AttachmentGallery } from "./AttachmentGallery";
-import { parseReport, type Severity } from "./report-schema";
+import { parseReport, toAttachment, type Severity } from "./report-schema";
 
 export const SEVERITY_STYLES: Record<Severity, string> = {
   critical: "bg-red-600 text-white",
@@ -62,6 +62,8 @@ export interface ReportViewerProps {
   submissionId: string;
   /** The submission's text payload: a v1 report (JSON) or legacy text. */
   payload: string | null | undefined;
+  /** IPFS CID for reports whose structured payload is stored off-chain. */
+  cid?: string;
   /** Shown when the payload is empty (e.g. content only on IPFS). */
   fallbackText?: string;
 }
@@ -71,10 +73,95 @@ export interface ReportViewerProps {
  * with a per-step "reproduced" checkbox, expected vs actual, attachments.
  * Legacy free-text submissions render as plain text.
  */
-export function ReportViewer({ submissionId, payload, fallbackText }: ReportViewerProps) {
-  const parsed = parseReport(payload);
+type RemoteReport =
+  | { cid: string; attempt: number; status: "loaded"; payload: string }
+  | { cid: string; attempt: number; status: "error" };
+
+export function ReportViewer({
+  submissionId,
+  payload,
+  cid,
+  fallbackText,
+}: ReportViewerProps) {
+  const [remoteReport, setRemoteReport] = useState<RemoteReport | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const needsRemotePayload = !payload?.trim() && Boolean(cid);
+
+  useEffect(() => {
+    if (!needsRemotePayload || !cid) return;
+
+    const attachment = toAttachment(cid);
+    if (!attachment) return;
+
+    const controller = new AbortController();
+
+    void fetch(attachment.url, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Report gateway returned ${response.status}`);
+        const content = await response.text();
+        if (content.length > 5 * 1024 * 1024) {
+          throw new Error("Report is larger than the supported size.");
+        }
+        if (!content.trim()) throw new Error("Report content is empty.");
+        setRemoteReport({
+          cid,
+          attempt: retryCount,
+          status: "loaded",
+          payload: content,
+        });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setRemoteReport({ cid, attempt: retryCount, status: "error" });
+        }
+      });
+
+    return () => controller.abort();
+  }, [cid, needsRemotePayload, retryCount]);
+
+  const currentRemoteReport =
+    remoteReport &&
+    remoteReport.cid === cid &&
+    remoteReport.attempt === retryCount
+      ? remoteReport
+      : null;
+  const validRemoteCid = !needsRemotePayload || (cid ? Boolean(toAttachment(cid)) : true);
+  const reportPayload = payload?.trim() || (
+    currentRemoteReport?.status === "loaded"
+      ? currentRemoteReport.payload
+      : payload
+  );
+  const parsed = parseReport(reportPayload);
   const steps = parsed.version === "v1" ? parsed.report.stepsToReproduce : [];
   const { checked, toggle } = useReproductionChecklist(submissionId, steps.length);
+
+  if (needsRemotePayload && validRemoteCid && !currentRemoteReport) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        Loading report details…
+      </p>
+    );
+  }
+  if (needsRemotePayload && (!validRemoteCid || currentRemoteReport?.status === "error")) {
+    return (
+      <div role="alert" className="space-y-2 text-sm text-red-300">
+        <p>
+          {validRemoteCid
+            ? "Unable to load the report from IPFS."
+            : "The report has an invalid IPFS identifier."}
+        </p>
+        {validRemoteCid && (
+          <button
+            type="button"
+            onClick={() => setRetryCount((count) => count + 1)}
+            className="min-h-11 brutal-border px-3 text-xs font-bold uppercase"
+          >
+            Retry
+          </button>
+        )}
+      </div>
+    );
+  }
 
   if (parsed.version === "legacy") {
     const text = parsed.text.trim() || fallbackText || "This submission has no text.";

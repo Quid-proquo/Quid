@@ -8,6 +8,19 @@ import ProofFileUpload from "@/components/hunter/ProofFileUpload";
 import { toast } from "@/context/ToastContext";
 import { parseQuidError } from "@/lib/errorMap";
 import { invalidateAfterSubmit, useQueryClient } from "@/lib/query/missions";
+import { ReproductionStepsEditor } from "@/components/hunter/ReproductionStepsEditor";
+import {
+  createEmptyReportDraft,
+  detectReportEnvironment,
+  MAX_REPORT_ATTACHMENTS,
+  readReportDraft,
+  REPORT_DRAFT_PREFIX,
+  toStructuredReport,
+  validateReportDraft,
+  writeReportDraft,
+  type ReportDraft,
+  type ReportFieldErrors,
+} from "@/features/reports/report-editor";
 import {
   AlertCircle,
   CheckCircle2,
@@ -31,6 +44,22 @@ interface SubmitFeedbackModalProps {
 
 type SubmissionStep = "form" | "uploading_ipfs" | "signing_chain" | "success" | "error";
 
+function loadDraftSafely(key: string): ReportDraft | null {
+  try {
+    return typeof window === "undefined" ? null : readReportDraft(window.localStorage, key);
+  } catch {
+    return null;
+  }
+}
+
+function saveDraftSafely(key: string, draft: ReportDraft): void {
+  try {
+    if (typeof window !== "undefined") writeReportDraft(window.localStorage, key, draft);
+  } catch {
+    // Access to localStorage itself can be blocked by browser privacy settings.
+  }
+}
+
 export default function SubmitFeedbackModal({
   isOpen,
   onClose,
@@ -40,14 +69,16 @@ export default function SubmitFeedbackModal({
   const { connected, publicKey, connect } = useWallet();
   const queryClient = useQueryClient();
 
-  const [feedbackText, setFeedbackText] = useState("");
-  const [proofUrl, setProofUrl] = useState("");
+  const draftKey = `${REPORT_DRAFT_PREFIX}${mission.id}`;
+  const [reportDraft, setReportDraft] = useState<ReportDraft>(createEmptyReportDraft);
+  const [fieldErrors, setFieldErrors] = useState<ReportFieldErrors>({});
+  const [attachmentSlots, setAttachmentSlots] = useState([0]);
+  const nextAttachmentSlot = useRef(1);
   const [sentiment, setSentiment] = useState(5);
   const [step, setStep] = useState<SubmissionStep>("form");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<SubmissionReceipt | null>(null);
   const [uploadedCid, setUploadedCid] = useState<string | null>(null);
-  const [proofFileCid, setProofFileCid] = useState<string | null>(null);
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
@@ -55,16 +86,49 @@ export default function SubmitFeedbackModal({
 
   const titleId = useId();
   const descriptionId = useId();
-  const feedbackId = useId();
-  const feedbackHelpId = useId();
   const proofLabelId = useId();
-  const proofUrlId = useId();
   const ratingId = useId();
   const errorId = useId();
+  const draftReadyKey = useRef<string | null>(null);
+  const skipDraftSave = useRef(false);
+
+  function updateReportDraft<K extends keyof ReportDraft>(field: K, value: ReportDraft[K]) {
+    setReportDraft((current) => ({ ...current, [field]: value }));
+    setErrorMessage(null);
+    setFieldErrors((current) => {
+      const next = { ...current };
+      delete next[field];
+      if (field === "stepsToReproduce") {
+        Object.keys(next).filter((key) => key.startsWith("step-")).forEach((key) => delete next[key as keyof ReportDraft]);
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  useEffect(() => {
+    if (draftReadyKey.current === draftKey) return;
+    const empty = { ...createEmptyReportDraft(), ...detectReportEnvironment() };
+    const draft = loadDraftSafely(draftKey);
+    skipDraftSave.current = true;
+    setReportDraft(draft ?? empty);
+    setFieldErrors({});
+    setAttachmentSlots([0]);
+    nextAttachmentSlot.current = 1;
+    draftReadyKey.current = draftKey;
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (draftReadyKey.current !== draftKey) return;
+    if (skipDraftSave.current) {
+      skipDraftSave.current = false;
+      return;
+    }
+    saveDraftSafely(draftKey, reportDraft);
+  }, [draftKey, reportDraft]);
 
   const getFocusableElements = useCallback(() => {
     const panel = panelRef.current;
@@ -85,7 +149,6 @@ export default function SubmitFeedbackModal({
     setErrorMessage(null);
     setReceipt(null);
     setUploadedCid(null);
-    setProofFileCid(null);
     onCloseRef.current();
   }, []);
 
@@ -168,11 +231,14 @@ export default function SubmitFeedbackModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!feedbackText.trim()) {
-      setErrorMessage("Please enter your detailed feedback before submitting.");
+    const errors = validateReportDraft(reportDraft);
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setErrorMessage("Please correct the highlighted fields before submitting.");
       return;
     }
 
+    const report = toStructuredReport(reportDraft);
     if (!connected || !publicKey) {
       try {
         await connect();
@@ -202,14 +268,14 @@ export default function SubmitFeedbackModal({
       const uploadResult = await uploadFeedbackToIpfs({
         missionId: numericMissionId,
         hunterAddress: publicKey!,
-        feedbackText,
-        proofUrl: proofFileCid ? `ipfs://${proofFileCid}` : proofUrl,
+        report,
+        proofUrl: report.linkedTransaction ?? (report.attachments[0] ? `ipfs://${report.attachments[0]}` : undefined),
         sentiment: sentiment / 5,
         metadata: {
           missionTitle: mission.title,
           missionBrand: mission.brand,
           reward: mission.reward,
-          proofFileCid: proofFileCid ?? undefined,
+          reportSchema: report.schema,
         },
       });
 
@@ -249,6 +315,11 @@ export default function SubmitFeedbackModal({
 
       setReceipt(txReceipt);
       setStep("success");
+      try {
+        window.localStorage.removeItem(draftKey);
+      } catch {
+        // Draft storage may be disabled or unavailable.
+      }
       toast.success("Feedback submitted on-chain!", {
         id: "feedback-submit",
         description: `Tx: ${txReceipt.txHash.slice(0, 18)}... (1 XLM stake locked)`,
@@ -282,7 +353,7 @@ export default function SubmitFeedbackModal({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className="relative w-full max-w-xl  border border-white/15 bg-card p-6 text-foreground shadow-2xl md:p-8"
+        className="relative max-h-[90vh] w-full max-w-xl overflow-y-auto border border-white/15 bg-card p-6 text-foreground shadow-2xl md:p-8"
       >
         <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {statusMessage}
@@ -314,56 +385,171 @@ export default function SubmitFeedbackModal({
         <div className="mt-5">
           {step === "form" && (
             <form onSubmit={handleSubmit} className="space-y-5">
-              {/* Feedback text area */}
               <div>
-                <label htmlFor={feedbackId} className="block text-sm font-medium text-foreground">
-                  Feedback & Findings <span className="text-red-400">*</span>
-                </label>
-                <p id={feedbackHelpId} className="mb-2 text-xs text-muted-foreground">
-                  Provide constructive, honest review points, bug reports, and UX suggestions.
-                </p>
-                <textarea
-                  id={feedbackId}
-                  rows={4}
-                  required
-                  value={feedbackText}
-                  onChange={(e) => setFeedbackText(e.target.value)}
-                  aria-describedby={`${feedbackHelpId}${errorMessage ? ` ${errorId}` : ""}`}
-                  aria-invalid={Boolean(errorMessage)}
-                  data-autofocus
-                  placeholder="Detailed observations, test steps performed, bugs discovered, or dApp feedback..."
-                  className="w-full  border border-white/15 bg-white/[0.04] p-3 text-sm text-foreground placeholder-white/30 focus:border-brutal-violet focus:outline-none"
-                />
-              </div>
-
-              {/* Proof File Upload */}
-              <div role="group" aria-labelledby={proofLabelId}>
-                <span id={proofLabelId} className="block text-sm font-medium text-white/90">
-                  Proof File (Optional)
-                </span>
-                <p className="mb-2 text-xs text-white/50">
-                  Attach a screenshot, screen recording, or PDF as pinned, verifiable proof.
-                </p>
-                <ProofFileUpload
-                  hunterAddress={publicKey}
-                  onUploadComplete={(cid) => setProofFileCid(cid)}
-                  onUploadError={(msg) => setErrorMessage(msg)}
-                />
-              </div>
-
-              {/* Proof URL */}
-              <div>
-                <label htmlFor={proofUrlId} className="block text-sm font-medium text-foreground">
-                  Proof / Screenshots URL (Optional)
+                <label htmlFor="report-title" className="block text-sm font-medium text-foreground">
+                  Report title <span className="text-red-400">*</span>
                 </label>
                 <input
-                  id={proofUrlId}
-                  type="url"
-                  value={proofUrl}
-                  onChange={(e) => setProofUrl(e.target.value)}
-                  placeholder="https://github.com/... or Loom / screenshot URL"
-                  className="mt-1 w-full  border border-white/15 bg-white/[0.04] p-3 text-sm text-foreground placeholder-white/30 focus:border-brutal-violet focus:outline-none"
+                  id="report-title"
+                  value={reportDraft.title}
+                  maxLength={200}
+                  onChange={(event) => updateReportDraft("title", event.target.value)}
+                  aria-invalid={Boolean(fieldErrors.title)}
+                  aria-describedby={fieldErrors.title ? "report-title-error" : undefined}
+                  data-autofocus
+                  className="mt-1 w-full border border-white/15 bg-white/[0.04] p-3 text-sm focus:border-brutal-violet focus:outline-none"
                 />
+                {fieldErrors.title && <p id="report-title-error" className="mt-1 text-xs text-red-300">{fieldErrors.title}</p>}
+              </div>
+
+              <div>
+                <label htmlFor="report-severity" className="block text-sm font-medium text-foreground">Severity *</label>
+                <select
+                  id="report-severity"
+                  value={reportDraft.severity}
+                  onChange={(event) => updateReportDraft("severity", event.target.value as ReportDraft["severity"])}
+                  className="mt-1 w-full border border-white/15 bg-card p-3 text-sm"
+                >
+                  {["critical", "high", "medium", "low", "info"].map((severity) => (
+                    <option key={severity} value={severity}>{severity}</option>
+                  ))}
+                </select>
+              </div>
+
+              <ReproductionStepsEditor
+                steps={reportDraft.stepsToReproduce}
+                onChange={(stepsToReproduce) => updateReportDraft("stepsToReproduce", stepsToReproduce)}
+                errors={fieldErrors}
+              />
+
+              {([
+                ["expected", "Expected result", 2000],
+                ["actual", "Actual result", 2000],
+              ] as const).map(([field, label, maxLength]) => (
+                <div key={field}>
+                  <label htmlFor={`report-${field}`} className="block text-sm font-medium text-foreground">
+                    {label} <span className="text-red-400">*</span>
+                  </label>
+                  <textarea
+                    id={`report-${field}`}
+                    rows={3}
+                    maxLength={maxLength}
+                    value={reportDraft[field]}
+                    onChange={(event) => updateReportDraft(field, event.target.value)}
+                    aria-invalid={Boolean(fieldErrors[field])}
+                    aria-describedby={fieldErrors[field] ? `report-${field}-error` : undefined}
+                    className="mt-1 w-full border border-white/15 bg-white/[0.04] p-3 text-sm focus:border-brutal-violet focus:outline-none"
+                  />
+                  {fieldErrors[field] && <p id={`report-${field}-error`} className="mt-1 text-xs text-red-300">{fieldErrors[field]}</p>}
+                </div>
+              ))}
+
+              <fieldset className="space-y-3">
+                <legend className="text-sm font-medium text-foreground">Environment (editable)</legend>
+                <p className="text-xs text-muted-foreground">Auto-detected from this browser; review before sharing.</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {([
+                    ["browser", "Browser"],
+                    ["os", "Operating system"],
+                    ["viewport", "Viewport"],
+                    ["wallet", "Wallet kind"],
+                  ] as const).map(([field, label]) => (
+                    <div key={field}>
+                      <label htmlFor={`report-${field}`} className="block text-xs font-medium">{label}</label>
+                      <input
+                        id={`report-${field}`}
+                        maxLength={200}
+                        value={reportDraft[field]}
+                        onChange={(event) => updateReportDraft(field, event.target.value)}
+                        aria-invalid={Boolean(fieldErrors[field])}
+                        aria-describedby={fieldErrors[field] ? `report-${field}-error` : undefined}
+                        className="mt-1 w-full border border-white/15 bg-white/[0.04] p-2 text-sm"
+                      />
+                      {fieldErrors[field] && <p id={`report-${field}-error`} className="mt-1 text-xs text-red-300">{fieldErrors[field]}</p>}
+                    </div>
+                  ))}
+                </div>
+              </fieldset>
+
+              <div>
+                <label htmlFor="report-transaction" className="block text-sm font-medium text-foreground">
+                  Transaction URL (optional)
+                </label>
+                <input
+                  id="report-transaction"
+                  type="url"
+                  maxLength={128}
+                  value={reportDraft.linkedTransaction}
+                  onChange={(event) => updateReportDraft("linkedTransaction", event.target.value)}
+                  aria-invalid={Boolean(fieldErrors.linkedTransaction)}
+                  aria-describedby={fieldErrors.linkedTransaction ? "report-transaction-error" : undefined}
+                  className="mt-1 w-full border border-white/15 bg-white/[0.04] p-3 text-sm"
+                />
+                {fieldErrors.linkedTransaction && <p id="report-transaction-error" className="mt-1 text-xs text-red-300">{fieldErrors.linkedTransaction}</p>}
+              </div>
+
+              <div role="group" aria-labelledby={proofLabelId}>
+                <span id={proofLabelId} className="block text-sm font-medium text-white/90">Attachments (optional)</span>
+                <p className="mb-2 text-xs text-white/50">Attach up to {MAX_REPORT_ATTACHMENTS} screenshots, videos, or PDFs.</p>
+                {reportDraft.attachments.length > 0 && (
+                  <ul aria-label="Pinned report attachments" className="mb-3 space-y-1">
+                    {reportDraft.attachments.map((cid, index) => (
+                      <li key={`${cid}-${index}`} className="flex items-center gap-2 text-xs">
+                        <code className="min-w-0 flex-1 truncate">{cid}</code>
+                        <button
+                          type="button"
+                          aria-label={`Remove pinned attachment ${index + 1}`}
+                          onClick={() => {
+                            setReportDraft((current) => ({
+                              ...current,
+                              attachments: current.attachments.filter((attachment) => attachment !== cid),
+                            }));
+                            const firstSlot = nextAttachmentSlot.current;
+                            nextAttachmentSlot.current += attachmentSlots.length;
+                            setAttachmentSlots(
+                              Array.from({ length: attachmentSlots.length }, (_, slot) => firstSlot + slot),
+                            );
+                          }}
+                          className="border border-white/20 px-2 py-1"
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="space-y-3">
+                  {attachmentSlots.map((slot) => (
+                    <ProofFileUpload
+                      key={slot}
+                      hunterAddress={publicKey}
+                      onUploadComplete={(cid) => setReportDraft((current) => ({
+                        ...current,
+                        attachments: current.attachments.includes(cid)
+                          ? current.attachments
+                          : [...current.attachments, cid],
+                      }))}
+                      onRemove={(cid) => setReportDraft((current) => ({
+                        ...current,
+                        attachments: current.attachments.filter((attachment) => attachment !== cid),
+                      }))}
+                      onUploadError={(msg) => setErrorMessage(msg)}
+                      disabled={reportDraft.attachments.length >= MAX_REPORT_ATTACHMENTS}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={attachmentSlots.length >= MAX_REPORT_ATTACHMENTS || reportDraft.attachments.length >= MAX_REPORT_ATTACHMENTS}
+                  onClick={() => {
+                    const slot = nextAttachmentSlot.current++;
+                    setAttachmentSlots((slots) => [...slots, slot]);
+                  }}
+                  className="mt-2 border border-white/20 px-3 py-2 text-xs disabled:opacity-40"
+                >
+                  Add another attachment
+                </button>
+                {fieldErrors.attachments && <p role="alert" className="mt-1 text-xs text-red-300">{fieldErrors.attachments}</p>}
               </div>
 
               {/* Sentiment / Rating */}

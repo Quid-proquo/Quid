@@ -21,6 +21,7 @@ import { parseQuidError } from "@/lib/errorMap";
 import { toast } from "@/context/ToastContext";
 import { invalidateAfterReview, invalidateMission, useQueryClient } from "@/lib/query/missions";
 import SendTipModal from "@/components/creator/send-tip-modal";
+import { CursorListControls } from "@/components/ui/CursorListControls";
 
 type Notification = { type: "success" | "error"; message: string };
 
@@ -35,6 +36,12 @@ export default function CreatorMissionDetail({
   loading = false,
   error,
   onRetry,
+  submissionTotalCount,
+  submissionsHasNextPage = false,
+  submissionsIsFetchingNextPage = false,
+  submissionsIsFetchNextPageError = false,
+  submissionsError,
+  onLoadMoreSubmissions,
 }: {
   mission?: Mission | null;
   submissions: Submission[];
@@ -44,6 +51,12 @@ export default function CreatorMissionDetail({
   /** Issue #325: set when the mission itself failed to load from the API. */
   error?: string | null;
   onRetry?: () => void;
+  submissionTotalCount?: number;
+  submissionsHasNextPage?: boolean;
+  submissionsIsFetchingNextPage?: boolean;
+  submissionsIsFetchNextPageError?: boolean;
+  submissionsError?: unknown;
+  onLoadMoreSubmissions?: () => Promise<unknown>;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -534,7 +547,7 @@ export default function CreatorMissionDetail({
             <p className="text-foreground">Available Slots</p>
           </div>
           <div className=" border-r border-b border-foreground flex flex-col gap-2 items-start text-foreground p-2 py-6">
-            <h2 className="text-2xl font-semibold">{submissions.length}</h2>
+            <h2 className="text-2xl font-semibold">{submissionTotalCount ?? submissions.length}</h2>
             <p className="text-foreground">Total Responses</p>
           </div>
           <div className=" border-r border-b border-foreground flex flex-col gap-2 items-start text-foreground p-2 py-6">
@@ -578,7 +591,7 @@ export default function CreatorMissionDetail({
                 {tab}
                 {submissions.length > 0 && tab === "Response" && (
                   <span className="brutal-border brutal-shadow bg-brutal-pink text-xs ml-2 py-1 mb-2 px-2 rounded-md ">
-                    {submissions.length}
+                    {submissionTotalCount ?? submissions.length}
                   </span>
                 )}
               </button>
@@ -655,6 +668,15 @@ export default function CreatorMissionDetail({
                   )}
                 </div>
               ))
+            )}
+            {activeTab === "response" && onLoadMoreSubmissions && (
+              <CursorListControls
+                hasNextPage={submissionsHasNextPage}
+                isFetchingNextPage={submissionsIsFetchingNextPage}
+                isFetchNextPageError={submissionsIsFetchNextPageError}
+                error={submissionsError}
+                fetchNextPage={onLoadMoreSubmissions}
+              />
             )}
           </div>
         </div>

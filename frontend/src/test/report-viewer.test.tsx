@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ReportViewer } from "@/features/reports/ReportViewer";
 import { AttachmentGallery } from "@/features/reports/AttachmentGallery";
@@ -21,6 +21,7 @@ const v1 = {
 };
 
 beforeEach(() => window.localStorage.clear());
+afterEach(() => vi.restoreAllMocks());
 
 describe("FE-059 report parsing", () => {
   it("parses a v1 report and drops non-IPFS attachments at render time", () => {
@@ -60,6 +61,28 @@ describe("FE-059 ReportViewer", () => {
     expect(within(report).getByText("A confirmation dialog opens")).toBeInTheDocument();
     expect(within(report).getByText("Nothing happens")).toBeInTheDocument();
     expect(within(report).getByText("abc123")).toBeInTheDocument();
+  });
+
+  it("loads the structured report JSON from its IPFS CID", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify(v1), { status: 200 }));
+
+    render(
+      <ReportViewer
+        submissionId="remote-report"
+        payload={null}
+        cid={CID}
+        fallbackText={`IPFS: ${CID}`}
+      />,
+    );
+
+    expect(await screen.findByTestId("report-v1")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `https://gateway.pinata.cloud/ipfs/${CID}`,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(screen.getByText("Swap button does nothing")).toBeInTheDocument();
   });
 
   it("persists the reproduction checklist per reviewer", () => {

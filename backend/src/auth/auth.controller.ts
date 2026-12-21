@@ -16,8 +16,8 @@ export class AuthController {
   }
 
   // Issue #348: stricter rate limit on SEP-10 signature verification.
-  // 5 requests per 60 s per IP to slow brute-force attempts.
-  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  // 10 requests per 60 s per IP to slow brute-force attempts.
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Post('verify')
   verify(@Body() dto: VerifySignatureDto) {
     return this.authService.verifySignedPayload(dto.signedXdr);

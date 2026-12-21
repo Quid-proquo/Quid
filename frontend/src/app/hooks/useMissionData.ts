@@ -40,6 +40,7 @@ export type Mission = {
 
 export type Submission = {
   id: string;
+  ipfsCid: string;
   user: string;
   content: string;
   status: SubmissionStatus;
@@ -75,6 +76,7 @@ function shortAddress(address: string): string {
 function mapSubmission(sub: SubmissionApiResponse): Submission {
   return {
     id: sub.id,
+    ipfsCid: sub.ipfsCid,
     user: sub.hunter?.displayName || (sub.hunter?.address ?? shortAddress(sub.hunterAddress)),
     content: sub.textPayload || `IPFS: ${sub.ipfsCid}`,
     status: sub.status.toLowerCase() as SubmissionStatus,
@@ -125,8 +127,8 @@ export function useMissionData(missionId: string) {
   // "nothing to show", never a page-level error.
   const submissions = useMemo(() => {
     if (!publicKey || !submissionsQuery.data) return NO_SUBMISSIONS;
-    return submissionsQuery.data.map(mapSubmission);
-  }, [publicKey, submissionsQuery.data]);
+    return submissionsQuery.items.map(mapSubmission);
+  }, [publicKey, submissionsQuery.data, submissionsQuery.items]);
 
   const submissionsError = submissionsQuery.error;
   useEffect(() => {
@@ -151,8 +153,16 @@ export function useMissionData(missionId: string) {
   return {
     mission: error ? null : mission,
     submissions: error ? NO_SUBMISSIONS : submissions,
-    loading: Boolean(missionId) && missionQuery.isPending,
+    loading:
+      Boolean(missionId) &&
+      (missionQuery.isPending || (Boolean(publicKey) && submissionsQuery.isPending)),
     error,
     refetch,
+    submissionTotalCount: submissionsQuery.totalCount,
+    submissionsHasNextPage: Boolean(submissionsQuery.hasNextPage),
+    submissionsIsFetchingNextPage: submissionsQuery.isFetchingNextPage,
+    submissionsIsFetchNextPageError: submissionsQuery.isFetchNextPageError,
+    submissionsError: submissionsQuery.error,
+    fetchNextSubmissionsPage: submissionsQuery.fetchNextPage,
   };
 }

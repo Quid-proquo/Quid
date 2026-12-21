@@ -11,9 +11,12 @@ export const API_ERROR_CODES = [
   "FORBIDDEN",
   "NOT_FOUND",
   "CONFLICT",
+  "PAYLOAD_TOO_LARGE",
+  "RATE_LIMITED",
   "RECORD_NOT_FOUND",
   "VALIDATION_FAILED",
   "INTERNAL_ERROR",
+  "UPLOAD_QUOTA_EXCEEDED",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
@@ -34,7 +37,9 @@ const STATUS_TO_CODE: Record<number, ApiErrorCode> = {
   403: "FORBIDDEN",
   404: "NOT_FOUND",
   409: "CONFLICT",
+  413: "PAYLOAD_TOO_LARGE",
   422: "VALIDATION_FAILED",
+  429: "RATE_LIMITED",
 };
 
 /** Same status → code mapping the backend filter uses. */

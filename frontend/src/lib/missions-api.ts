@@ -1,5 +1,6 @@
 import { getApiBaseUrl } from "@/lib/api-base";
 import { toApiError } from "@/lib/api/errors";
+import { parseCursorPage, type CursorPage } from "@/lib/cursor-pagination";
 
 /**
  * Issue #326: public (unauthenticated) `GET /missions` list client, shared by
@@ -28,6 +29,19 @@ export interface PublicMission {
 export interface ListMissionsParams {
   status?: MissionApiStatus;
   sort?: "newest" | "oldest";
+  limit?: number;
+}
+
+export interface MissionSearchParams {
+  q?: string;
+  category?: string;
+  token?: string;
+  minReward?: string;
+  maxReward?: string;
+  status?: MissionApiStatus;
+  network?: string;
+  requiresProof?: boolean;
+  sort?: "relevance" | "newest" | "oldest" | "reward";
   limit?: number;
 }
 
@@ -74,4 +88,23 @@ export async function fetchPublicMissions(
   }
 
   return (await response.json()) as PublicMission[];
+}
+
+export async function fetchPublicMissionPage(
+  params: MissionSearchParams,
+  cursor: string | null,
+  signal: AbortSignal,
+): Promise<CursorPage<PublicMission>> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  }
+  if (cursor) query.set("cursor", cursor);
+
+  const response = await fetch(
+    `${getApiBaseUrl()}/missions/search?${query.toString()}`,
+    { signal },
+  );
+  if (!response.ok) throw await toApiError(response);
+  return parseCursorPage<PublicMission>(await response.json());
 }

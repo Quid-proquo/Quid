@@ -6,11 +6,13 @@ import {
   clearStoredSession,
   getStoredSession,
 } from "@/lib/api/client";
+import type { StructuredReport } from "@/features/reports/report-schema";
 
 export interface FeedbackPayload {
   missionId: string | number;
   hunterAddress: string;
-  feedbackText: string;
+  feedbackText?: string;
+  report?: StructuredReport;
   proofUrl?: string;
   sentiment?: number;
   metadata?: Record<string, unknown>;
@@ -190,10 +192,22 @@ export async function uploadFeedbackToIpfs(
       return fetch(`${apiBase}/upload/json`, {
         method: "POST",
         headers,
-        body: JSON.stringify({
-          ...payload,
-          timestamp: new Date().toISOString(),
-        }),
+        body: JSON.stringify(
+          payload.report
+            ? {
+                ...payload.report,
+                missionId: payload.missionId,
+                hunterAddress: payload.hunterAddress,
+                proofUrl: payload.proofUrl,
+                sentiment: payload.sentiment,
+                metadata: payload.metadata,
+                timestamp: new Date().toISOString(),
+              }
+            : {
+                ...payload,
+                timestamp: new Date().toISOString(),
+              },
+        ),
       });
     };
 

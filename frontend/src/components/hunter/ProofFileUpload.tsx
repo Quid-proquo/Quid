@@ -12,6 +12,7 @@ import { AlertCircle, CheckCircle2, Loader2, Paperclip, UploadCloud, X } from "l
 interface ProofFileUploadProps {
   hunterAddress: string | null | undefined;
   onUploadComplete: (cid: string, file: File) => void;
+  onRemove?: (cid: string) => void;
   onUploadError?: (message: string) => void;
   disabled?: boolean;
 }
@@ -21,6 +22,7 @@ type UploadState = "idle" | "uploading" | "success" | "error";
 export default function ProofFileUpload({
   hunterAddress,
   onUploadComplete,
+  onRemove,
   onUploadError,
   disabled,
 }: ProofFileUploadProps) {
@@ -32,6 +34,7 @@ export default function ProofFileUpload({
   const [error, setError] = useState<string | null>(null);
 
   const reset = () => {
+    if (state === "success" && cid) onRemove?.(cid);
     setState("idle");
     setProgress(0);
     setFileName(null);

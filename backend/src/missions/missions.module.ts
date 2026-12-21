@@ -8,6 +8,7 @@ import { SubmissionSyncService } from '../submissions/submission-sync.service';
 import { ReportsModule } from '../reports/reports.module';
 import { SavedMissionsController } from './saved.controller';
 import { SavedMissionsService } from './saved-missions.service';
+import { MissionSearchService } from './search/mission-search.service';
 
 @Module({
   imports: [PrismaModule, AuthModule, ReportsModule],
@@ -16,6 +17,11 @@ import { SavedMissionsService } from './saved-missions.service';
     SubmissionsController,
     SavedMissionsController,
   ],
-  providers: [MissionsService, SubmissionSyncService, SavedMissionsService],
+  providers: [
+    MissionsService,
+    SubmissionSyncService,
+    SavedMissionsService,
+    MissionSearchService,
+  ],
 })
 export class MissionsModule {}

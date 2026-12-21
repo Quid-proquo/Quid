@@ -61,7 +61,12 @@ describe('NotificationsService (issue #314)', () => {
   let service: NotificationsService;
   let prisma: {
     submission: { findUnique: jest.Mock };
-    notification: { create: jest.Mock; findUnique: jest.Mock };
+    notification: {
+      create: jest.Mock;
+      findUnique: jest.Mock;
+      findMany: jest.Mock;
+      count: jest.Mock;
+    };
     notificationDelivery: {
       createMany: jest.Mock;
       findMany: jest.Mock;
@@ -73,7 +78,12 @@ describe('NotificationsService (issue #314)', () => {
   beforeEach(() => {
     prisma = {
       submission: { findUnique: jest.fn() },
-      notification: { create: jest.fn(), findUnique: jest.fn() },
+      notification: {
+        create: jest.fn(),
+        findUnique: jest.fn(),
+        findMany: jest.fn(),
+        count: jest.fn(),
+      },
       notificationDelivery: {
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
         findMany: jest.fn().mockResolvedValue([]),
@@ -230,6 +240,42 @@ describe('NotificationsService (issue #314)', () => {
 
       const { data } = prisma.notification.create.mock.calls[0][0];
       expect(data.body).toContain('stake was returned in full');
+    });
+  });
+
+  describe('listForRecipient', () => {
+    it('returns a cursor page scoped to the authenticated recipient', async () => {
+      const createdAt = new Date('2026-12-20T10:00:00Z');
+      prisma.notification.findMany.mockResolvedValue([
+        {
+          id: 'notification-1',
+          type: 'SUBMISSION_PAID',
+          subject: 'Paid',
+          body: 'Your submission was paid.',
+          createdAt,
+          missionId: MISSION_ID,
+        },
+      ]);
+      prisma.notification.count.mockResolvedValue(1);
+
+      const page = await service.listForRecipient(HUNTER, { limit: 10 });
+
+      expect(page).toMatchObject({
+        items: [{ id: 'notification-1', missionId: MISSION_ID }],
+        hasMore: false,
+        nextCursor: null,
+        totalCount: 1,
+      });
+      expect(prisma.notification.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { recipientAddress: HUNTER },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 11,
+        }),
+      );
+      expect(prisma.notification.count).toHaveBeenCalledWith({
+        where: { recipientAddress: HUNTER },
+      });
     });
   });
 

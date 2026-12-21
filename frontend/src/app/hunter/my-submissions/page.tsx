@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import {
   CalendarDays,
@@ -17,10 +17,11 @@ import { PendingBadge } from "@/components/ui/PendingBadge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SkeletonList } from "@/components/ui/skeleton-list";
 import { SubmissionTimeline } from "@/features/hunters/SubmissionTimeline";
+import { CursorListControls } from "@/components/ui/CursorListControls";
+import { useCursorScrollRestoration } from "@/hooks/useCursorList";
 import {
   SUBMISSION_TABS,
   getSubmissionAction,
-  getSubmissionTab,
   type SubmissionStatus,
   type SubmissionSummary,
   type SubmissionTab,
@@ -242,18 +243,29 @@ export default function MySubmissionsPage() {
   const { connected, publicKey, authenticate } = useWallet();
   const [authError, setAuthError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<SubmissionTab>("review");
-  // FE-085: cached per wallet; invalidated after a new submission.
-  const submissionsQuery = useHunterSubmissions<MySubmission>(publicKey);
+  const activeStatus =
+    activeTab === "disputed"
+      ? "DISPUTED"
+      : SUBMISSION_TABS.find((tab) => tab.id === activeTab)?.statuses[0];
+  const submissionsQuery = useHunterSubmissions<MySubmission>(
+    publicKey,
+    activeStatus,
+  );
+  useCursorScrollRestoration(
+    `quid:scroll:hunter-my-submissions:${activeTab}`,
+    submissionsQuery.isFetched,
+  );
 
   const state: LoadState = authError
     ? { phase: "error", message: authError }
     : !publicKey
       ? { phase: "idle" }
-      : submissionsQuery.isFetching && !submissionsQuery.data
+      : submissionsQuery.isPending && !submissionsQuery.data
         ? { phase: "loading" }
-        : submissionsQuery.error instanceof ApiSessionExpiredError
+        : submissionsQuery.error instanceof ApiSessionExpiredError &&
+            submissionsQuery.items.length === 0
           ? { phase: "session-expired" }
-          : submissionsQuery.error
+          : submissionsQuery.error && submissionsQuery.items.length === 0
             ? {
                 phase: "error",
                 message:
@@ -262,7 +274,7 @@ export default function MySubmissionsPage() {
                     : "Unable to load submissions",
               }
             : submissionsQuery.data
-              ? { phase: "ready", submissions: submissionsQuery.data }
+              ? { phase: "ready", submissions: submissionsQuery.items }
               : { phase: "loading" };
 
   const load = async () => {
@@ -272,23 +284,7 @@ export default function MySubmissionsPage() {
 
   const submissions = state.phase === "ready" ? state.submissions : EMPTY_SUBMISSIONS;
 
-  const counts = useMemo(() => {
-    const result = {} as Record<SubmissionTab, number>;
-    for (const tab of SUBMISSION_TABS) {
-      result[tab.id] = submissions.filter(
-        (submission) => getSubmissionTab(submission.status) === tab.id,
-      ).length;
-    }
-    return result;
-  }, [submissions]);
-
-  const visible = useMemo(
-    () =>
-      submissions.filter(
-        (submission) => getSubmissionTab(submission.status) === activeTab,
-      ),
-    [submissions, activeTab],
-  );
+  const visible = submissions;
 
   const handleConnectSession = async () => {
     try {
@@ -383,9 +379,6 @@ export default function MySubmissionsPage() {
               }`}
             >
               {tab.label}
-              <span className="ml-2 border border-foreground px-1.5 py-0.5 text-xs">
-                {counts[tab.id]}
-              </span>
               {isActive ? (
                 <span className="absolute inset-x-0 -bottom-px h-0.5 bg-brutal-pink" />
               ) : null}
@@ -393,6 +386,13 @@ export default function MySubmissionsPage() {
           );
         })}
       </div>
+
+      {state.phase === "ready" && (
+        <p className="mt-4 text-xs text-muted-foreground" aria-live="polite">
+          Showing {visible.length} of {submissionsQuery.totalCount}{" "}
+          {SUBMISSION_TABS.find((tab) => tab.id === activeTab)?.label.toLowerCase()} submissions.
+        </p>
+      )}
 
       {state.phase === "loading" ? (
         <div className="mt-8">
@@ -423,11 +423,20 @@ export default function MySubmissionsPage() {
           />
         </div>
       ) : (
-        <div className="mt-6 grid gap-4">
-          {visible.map((submission) => (
-            <SubmissionItem key={submission.id} submission={submission} />
-          ))}
-        </div>
+        <>
+          <div className="mt-6 grid gap-4">
+            {visible.map((submission) => (
+              <SubmissionItem key={submission.id} submission={submission} />
+            ))}
+          </div>
+          <CursorListControls
+            hasNextPage={Boolean(submissionsQuery.hasNextPage)}
+            isFetchingNextPage={submissionsQuery.isFetchingNextPage}
+            isFetchNextPageError={submissionsQuery.isFetchNextPageError}
+            error={submissionsQuery.error}
+            fetchNextPage={submissionsQuery.fetchNextPage}
+          />
+        </>
       )}
     </div>
   );

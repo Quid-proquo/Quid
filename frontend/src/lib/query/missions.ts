@@ -1,8 +1,13 @@
 "use client";
 
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api/endpoints";
-import type { ListMissionsParams } from "@/lib/missions-api";
+import { api, type HunterSubmissionFilter } from "@/lib/api/endpoints";
+import {
+  fetchPublicMissionPage,
+  type ListMissionsParams,
+  type MissionSearchParams,
+} from "@/lib/missions-api";
+import { useCursorList } from "@/hooks/useCursorList";
 import { hunterKeys, missionKeys } from "./keys";
 
 /** FE-085: server-data hooks for missions and submissions. */
@@ -11,6 +16,14 @@ export function usePublicMissions(params: ListMissionsParams = {}) {
   return useQuery({
     queryKey: missionKeys.list(params),
     queryFn: () => api.missions.list(params),
+  });
+}
+
+export function useMissionSearch(params: MissionSearchParams) {
+  return useCursorList({
+    queryKey: missionKeys.search(params),
+    fetchPage: (cursor, signal) =>
+      fetchPublicMissionPage({ ...params, limit: 20 }, cursor, signal),
   });
 }
 
@@ -31,17 +44,40 @@ export function useMyMissions(address: string | undefined) {
 }
 
 export function useMissionSubmissions(id: string | undefined, address: string | undefined) {
-  return useQuery({
+  return useCursorList({
     queryKey: missionKeys.submissions(id ?? "", address ?? ""),
-    queryFn: () => api.missions.submissions(id as string, address as string),
+    fetchPage: (cursor, signal) =>
+      api.missions.submissions(id as string, address as string, cursor, signal),
     enabled: Boolean(id && address),
   });
 }
 
-export function useHunterSubmissions<T>(address: string | undefined) {
-  return useQuery({
-    queryKey: hunterKeys.submissions(address ?? ""),
-    queryFn: () => api.hunter.mySubmissions<T>(address as string),
+export function useHunterSubmissions<T>(
+  address: string | undefined,
+  status?: HunterSubmissionFilter,
+) {
+  return useCursorList({
+    queryKey: hunterKeys.submissions(address ?? "", status),
+    fetchPage: (cursor, signal) =>
+      api.hunter.mySubmissions<T>(address as string, cursor, signal, status),
+    enabled: Boolean(address),
+  });
+}
+
+export interface UserNotification {
+  id: string;
+  type: string;
+  subject: string;
+  body: string;
+  createdAt: string;
+  missionId: string | null;
+}
+
+export function useNotifications(address: string | undefined) {
+  return useCursorList<UserNotification>({
+    queryKey: hunterKeys.notifications(address ?? ""),
+    fetchPage: (cursor, signal) =>
+      api.notifications.mine<UserNotification>(address as string, cursor, signal),
     enabled: Boolean(address),
   });
 }

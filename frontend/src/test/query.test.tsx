@@ -67,14 +67,19 @@ describe("FE-085 key factories", () => {
     expect(missionKeys.detail("m1")).toEqual(["missions", "detail", "m1"]);
     expect(missionKeys.submissions("m1", "G")).toEqual(["missions", "submissions", "m1", "G"]);
     expect(missionKeys.list({ status: "OPEN" })).toEqual(["missions", "list", { status: "OPEN" }]);
-    expect(hunterKeys.submissions("G")).toEqual(["hunter", "submissions", "G"]);
+    expect(hunterKeys.submissions("G")).toEqual(["hunter", "submissions", "G", "all"]);
   });
 });
 
 describe("FE-085 useMissionData on TanStack Query", () => {
   it("loads the mission and the owner's submissions", async () => {
     vi.spyOn(api.missions, "get").mockResolvedValue(mission);
-    vi.spyOn(api.missions, "submissions").mockResolvedValue([sub]);
+    vi.spyOn(api.missions, "submissions").mockResolvedValue({
+      items: [sub],
+      nextCursor: null,
+      hasMore: false,
+      totalCount: 1,
+    });
     const { Wrapper } = wrapperWith();
     const { result } = renderHook(() => useMissionData("m1"), { wrapper: Wrapper });
 
@@ -83,7 +88,12 @@ describe("FE-085 useMissionData on TanStack Query", () => {
     await waitFor(() => expect(result.current.submissions).toHaveLength(1));
     expect(result.current.mission).toMatchObject({ id: "m1", missionId: 7, status: "active", reward: 10 });
     expect(result.current.submissions[0]).toMatchObject({ id: "s1", status: "pending", content: "Broken button" });
-    expect(api.missions.submissions).toHaveBeenCalledWith("m1", "GOWNER");
+    expect(api.missions.submissions).toHaveBeenCalledWith(
+      "m1",
+      "GOWNER",
+      null,
+      expect.any(AbortSignal),
+    );
   });
 
   it("treats a 403 on submissions as an empty list, not a page error", async () => {
@@ -109,7 +119,12 @@ describe("FE-085 useMissionData on TanStack Query", () => {
 
   it("reports a missing mission as an error", async () => {
     vi.spyOn(api.missions, "get").mockResolvedValue(null);
-    vi.spyOn(api.missions, "submissions").mockResolvedValue([]);
+    vi.spyOn(api.missions, "submissions").mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+      totalCount: 0,
+    });
     const { Wrapper } = wrapperWith();
     const { result } = renderHook(() => useMissionData("nope"), { wrapper: Wrapper });
     await waitFor(() => expect(result.current.error).toMatch(/404/));
@@ -120,8 +135,18 @@ describe("FE-085 useMissionData on TanStack Query", () => {
     vi.spyOn(api.missions, "get").mockResolvedValue(mission);
     const subs = vi
       .spyOn(api.missions, "submissions")
-      .mockResolvedValueOnce([sub])
-      .mockResolvedValueOnce([{ ...sub, status: "PAID" }]);
+      .mockResolvedValueOnce({
+        items: [sub],
+        nextCursor: null,
+        hasMore: false,
+        totalCount: 1,
+      })
+      .mockResolvedValueOnce({
+        items: [{ ...sub, status: "PAID" }],
+        nextCursor: null,
+        hasMore: false,
+        totalCount: 1,
+      });
     const { client, Wrapper } = wrapperWith();
     const { result } = renderHook(() => useMissionData("m1"), { wrapper: Wrapper });
     await waitFor(() => expect(result.current.submissions).toHaveLength(1));

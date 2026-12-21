@@ -18,6 +18,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { useWallet } from "@/context/WalletProvider";
 import { useQueries } from "@tanstack/react-query";
 import { api } from "@/lib/api/endpoints";
+import type { MissionSubmissionDto } from "@/lib/api/endpoints";
 import { missionKeys } from "@/lib/query/keys";
 import { useMyMissions } from "@/lib/query/missions";
 
@@ -309,6 +310,29 @@ const EMPTY_DASHBOARD: DashboardState = {
   },
 };
 
+async function fetchAllMissionSubmissions(
+  missionId: string,
+  address: string,
+  signal: AbortSignal,
+): Promise<MissionSubmissionDto[]> {
+  const submissions: MissionSubmissionDto[] = [];
+  let cursor: string | null = null;
+
+  do {
+    const page = await api.missions.submissions(
+      missionId,
+      address,
+      cursor,
+      signal,
+      100,
+    );
+    submissions.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+
+  return submissions;
+}
+
 export default function CreatorDashboard() {
   const { connected, publicKey, connect } = useWallet();
   const router = useRouter();
@@ -323,7 +347,8 @@ export default function CreatorDashboard() {
   const submissionQueries = useQueries({
     queries: missionsWithSubmissions.map((mission) => ({
       queryKey: missionKeys.submissions(mission.id, publicKey ?? ""),
-      queryFn: () => api.missions.submissions(mission.id, publicKey as string),
+      queryFn: ({ signal }) =>
+        fetchAllMissionSubmissions(mission.id, publicKey as string, signal),
       enabled: Boolean(publicKey),
     })),
   });

@@ -1,16 +1,15 @@
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
   IsEnum,
-  IsInt,
   IsNumberString,
   IsOptional,
   IsString,
-  Max,
   MaxLength,
-  Min,
 } from 'class-validator';
+import { CursorPageQueryDto } from '../../common/pagination/pagination';
+import { MissionQueryStatus } from '../dto/list-missions-query.dto';
 
 export enum MissionSearchSort {
   RELEVANCE = 'relevance',
@@ -18,12 +17,13 @@ export enum MissionSearchSort {
   REWARD = 'reward',
 }
 
-export class SearchMissionsQueryDto {
+export class SearchMissionsQueryDto extends CursorPageQueryDto {
   @IsOptional() @IsString() @MaxLength(200) q?: string;
+  @IsOptional() @IsString() @MaxLength(100) category?: string;
   @IsOptional() @IsString() token?: string;
   @IsOptional() @IsNumberString() minReward?: string;
   @IsOptional() @IsNumberString() maxReward?: string;
-  @IsOptional() @IsString() status?: string;
+  @IsOptional() @IsEnum(MissionQueryStatus) status?: MissionQueryStatus;
   @IsOptional() @IsString() network?: string;
 
   @IsOptional()
@@ -41,7 +41,4 @@ export class SearchMissionsQueryDto {
   tags?: string[];
 
   @IsOptional() @IsEnum(MissionSearchSort) sort?: MissionSearchSort;
-
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(0) offset?: number;
 }

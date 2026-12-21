@@ -15,6 +15,8 @@ const STATUS_CODES: Record<number, ErrorCode> = {
   403: ErrorCodes.FORBIDDEN,
   404: ErrorCodes.NOT_FOUND,
   409: ErrorCodes.CONFLICT,
+  413: ErrorCodes.PAYLOAD_TOO_LARGE,
+  429: ErrorCodes.RATE_LIMITED,
 };
 
 /** Responds with `{ error: { code, message, details?, requestId } }`. */
@@ -40,7 +42,21 @@ export class ApiExceptionFilter implements ExceptionFilter {
       if (typeof body === 'string') {
         message = body;
       } else {
-        const b = body as { message?: string | string[] };
+        const b = body as {
+          code?: string;
+          message?: string | string[];
+          retryAfterSeconds?: number;
+        };
+        if (b.code === ErrorCodes.UPLOAD_QUOTA_EXCEEDED) {
+          code = ErrorCodes.UPLOAD_QUOTA_EXCEEDED;
+          if (
+            typeof b.retryAfterSeconds === 'number' &&
+            Number.isInteger(b.retryAfterSeconds) &&
+            b.retryAfterSeconds > 0
+          ) {
+            res.setHeader('Retry-After', String(b.retryAfterSeconds));
+          }
+        }
         if (Array.isArray(b.message)) {
           message = 'Validation failed';
           code = ErrorCodes.VALIDATION_FAILED;
@@ -49,6 +65,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
           message = b.message ?? exception.message;
         }
       }
+    } else if (isMulterFileSizeError(exception)) {
+      status = HttpStatus.PAYLOAD_TOO_LARGE;
+      code = ErrorCodes.PAYLOAD_TOO_LARGE;
+      message = 'Uploaded file exceeds the maximum allowed size';
     } else if (prismaCode === 'P2002') {
       status = HttpStatus.CONFLICT;
       code = ErrorCodes.CONFLICT;
@@ -67,4 +87,13 @@ export class ApiExceptionFilter implements ExceptionFilter {
       error: { code, message, ...(details ? { details } : {}), requestId },
     });
   }
+}
+
+function isMulterFileSizeError(exception: unknown): boolean {
+  return (
+    typeof exception === 'object' &&
+    exception !== null &&
+    'code' in exception &&
+    exception.code === 'LIMIT_FILE_SIZE'
+  );
 }

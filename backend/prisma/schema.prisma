@@ -88,6 +88,7 @@ model User {
   missionDrafts MissionDraft[]
   cashouts      Cashout[]
   savedMissions SavedMission[]
+  uploadUsages  UploadUsage[]
 
   @@map("users")
 }
@@ -357,6 +358,21 @@ model Cashout {
   @@index([hunterAddress])
   @@index([status])
   @@map("cashouts")
+}
+
+model UploadUsage {
+  address     String   @map("address")
+  day         DateTime @db.Date @map("day")
+  bytesUsed   BigInt   @default(0) @map("bytes_used")
+  uploadCount Int      @default(0) @map("upload_count")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [address], references: [address], onDelete: Cascade)
+
+  @@id([address, day])
+  @@index([day])
+  @@map("upload_usages")
 }
 
 model LeaderboardEntry {

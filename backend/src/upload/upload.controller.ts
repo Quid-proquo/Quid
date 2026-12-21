@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Post,
+  Req,
+  UnauthorizedException,
   UseGuards,
   UseInterceptors,
   UploadedFile,
@@ -11,6 +13,10 @@ import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { UploadService } from './upload.service';
 import { UploadedFilePayload } from './upload.types';
+
+interface AuthenticatedRequest {
+  user?: { userId: string; address: string };
+}
 
 /**
  * Hard ceiling applied by multer before the buffer is held in memory. The
@@ -31,14 +37,24 @@ export class UploadController {
   @UseInterceptors(
     FileInterceptor('file', { limits: { fileSize: MULTER_HARD_LIMIT_BYTES } }),
   )
-  uploadFile(@UploadedFile() file: UploadedFilePayload) {
-    return this.uploadService.uploadFile(file);
+  uploadFile(
+    @UploadedFile() file: UploadedFilePayload,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.uploadService.uploadFile(file, this.authenticatedAddress(req));
   }
 
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   @Post('json')
   @UseGuards(JwtAuthGuard)
-  uploadJson(@Body() payload: unknown) {
-    return this.uploadService.uploadJson(payload);
+  uploadJson(@Body() payload: unknown, @Req() req: AuthenticatedRequest) {
+    return this.uploadService.uploadJson(payload, this.authenticatedAddress(req));
+  }
+
+  private authenticatedAddress(req: AuthenticatedRequest): string {
+    if (!req.user?.address) {
+      throw new UnauthorizedException('An authenticated wallet is required to upload');
+    }
+    return req.user.address;
   }
 }
