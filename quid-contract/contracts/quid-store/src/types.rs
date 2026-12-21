@@ -100,6 +100,8 @@ pub enum DataKey {
     SubmissionRateLimit,
     /// Per-hunter rolling window counter for submissions in temporary storage (SC-021).
     HunterWindow(Address),
+    /// Contract code version after admin upgrades (SC-004).
+    Version,
     /// Number of missions created by an address (persistent owner index, SC-009).
     OwnerMissionCount(Address),
     /// Mission id at a given index in an owner's mission list (persistent owner index, SC-009).

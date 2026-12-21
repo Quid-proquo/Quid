@@ -4,10 +4,10 @@
 // matching client and trait methods at the same span, so the allowance has to
 // live at crate level to cover them.
 #![allow(clippy::too_many_arguments)]
-use soroban_sdk::{
+use soroban_sdk::{BytesN, 
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contract, contractclient, contractevent, contractimpl, contracttype, vec, Address, Env,
-    IntoVal, String, Symbol, Vec,
+    IntoVal, String, Symbol,
 };
 
 mod error;
@@ -23,22 +23,10 @@ mod upgrade;
 
 use error::QuidError;
 use soroban_sdk::token;
-use types::{
-    DataKey, HunterWindowRecord, Mission, MissionStatus, RateLimit, StakeTiers, Submission,
-    SubmissionStatus, TestRequirement,
-};
+use types::{DataKey, Mission, MissionStatus, StakeTiers, Submission, SubmissionStatus, TestRequirement};
 
 /// `attestation_type` written on the reputation record a payout produces.
 const PAYOUT_ATTESTATION_TYPE: &str = "quid-payout";
-
-/// Instance storage (the admin, the linked-contract slots, the mission counter)
-/// is kept alive for this many ledgers (~60 days at 5s) each time the admin
-/// path runs, so an idle deployment cannot lose its admin to archival.
-const INSTANCE_TTL_LEDGERS: u32 = 5_184_000;
-
-/// Persistent per-record entries (missions, submissions, stakes) are kept alive
-/// for this many ledgers (~60 days) every time they are written.
-const RECORD_TTL_LEDGERS: u32 = 5_184_000;
 
 #[contractevent(topics = ["mission", "create"])]
 pub struct MissionCreateEvent {
@@ -57,38 +45,24 @@ pub struct SubNewEvent {
     pub mission_id: u64,
     pub hunter: Address,
     pub ipfs_cid: String,
-    pub stake_amount: i128,
-}
-
-#[contractevent(topics = ["sub", "update"])]
-pub struct SubUpdateEvent {
-    pub mission_id: u64,
-    pub hunter: Address,
-    pub ipfs_cid: String,
 }
 
 #[contractevent(topics = ["payout", "done"])]
 pub struct PayoutDoneEvent {
     pub mission_id: u64,
     pub hunter: Address,
-    pub gross_amount: i128,
-    pub fee_amount: i128,
-    pub net_amount: i128,
 }
 
 #[contractevent(topics = ["sub", "reject"])]
 pub struct SubmissionRejectedEvent {
     pub mission_id: u64,
     pub hunter: Address,
-    pub owner: Address,
     pub stake_refunded: i128,
 }
 
-#[contractevent(topics = ["mission", "cancel"])]
+#[contractevent(topics = ["mission", "cancel"], data_format = "single-value")]
 pub struct MissionCancelEvent {
     pub mission_id: u64,
-    pub owner: Address,
-    pub refund_amount: i128,
 }
 
 #[contractevent(topics = ["mission", "meta"])]
@@ -96,7 +70,6 @@ pub struct MissionMetadataUpdatedEvent {
     pub mission_id: u64,
     pub title: String,
     pub description_cid: String,
-    pub owner: Address,
 }
 
 #[contracttype]
@@ -111,41 +84,14 @@ pub struct MinAsset {
     pub min_asset_amount: i128,
 }
 
-#[contractevent(topics = ["mission", "pause"])]
+#[contractevent(topics = ["mission", "pause"], data_format = "single-value")]
 pub struct MissionPauseEvent {
     pub mission_id: u64,
-    pub owner: Address,
-    pub status: Symbol,
-}
-
-#[contractevent(topics = ["mission", "status"])]
-pub struct MissionStatusChangeEvent {
-    pub mission_id: u64,
-    pub actor: Address,
-    pub previous_status: Symbol,
-    pub new_status: Symbol,
-}
-
-#[contractevent(topics = ["stake", "slash"])]
-pub struct StakeSlashEvent {
-    pub mission_id: u64,
-    pub owner: Address,
-    pub hunter: Address,
-    pub token: Address,
-    pub amount: i128,
-}
-
-#[contractevent(topics = ["stake", "refund"])]
-pub struct StakeRefundEvent {
-    pub mission_id: u64,
-    pub hunter: Address,
-    pub amount: i128,
 }
 
 #[contractevent(topics = ["mission", "expired"])]
 pub struct MissionExpiredEvent {
     pub mission_id: u64,
-    pub owner: Address,
     pub refunded: i128,
 }
 
@@ -244,6 +190,7 @@ pub trait ReputationScore {
     fn get_score(env: Env, subject: Address) -> u32;
 }
 
+
 #[contract]
 pub struct QuidStoreContract;
 
@@ -315,23 +262,13 @@ impl QuidStoreContract {
             expires_at,
         };
 
-        Self::store_mission(&env, &mission);
+        env.storage()
+            .persistent()
+            .set(&DataKey::Mission(mission_id), &mission);
 
-        // Owner index (SC-009): record this mission under its creator so
-        // `list_owner_missions` can paginate without an N-RPC loop.
-        let count_key = DataKey::OwnerMissionCount(owner.clone());
-        let mut owner_count: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
-        let index = owner_count;
-        owner_count = owner_count.saturating_add(1);
-        env.storage().persistent().set(&count_key, &owner_count);
         env.storage()
             .persistent()
-            .extend_ttl(&count_key, RECORD_TTL_LEDGERS, RECORD_TTL_LEDGERS);
-        let at_key = DataKey::OwnerMissionAt(owner.clone(), index);
-        env.storage().persistent().set(&at_key, &mission_id);
-        env.storage()
-            .persistent()
-            .extend_ttl(&at_key, RECORD_TTL_LEDGERS, RECORD_TTL_LEDGERS);
+            .extend_ttl(&DataKey::Mission(mission_id), 5184000, 5184000);
 
         if fee > 0 {
             let collector = Self::get_fee_collector(env.clone())?;
@@ -384,6 +321,8 @@ impl QuidStoreContract {
             .ok_or(QuidError::SubmissionNotFound)
     }
 
+    /// Submit Feedback
+
     /// SC-011/SC-012: require a valid proof in `registry` before payout.
     pub fn set_test_requirement(
         env: Env,
@@ -403,7 +342,11 @@ impl QuidStoreContract {
     }
 
     /// SC-022: configure reputation-scaled stake tiers for a mission.
-    pub fn set_stake_tiers(env: Env, mission_id: u64, tiers: StakeTiers) -> Result<(), QuidError> {
+    pub fn set_stake_tiers(
+        env: Env,
+        mission_id: u64,
+        tiers: StakeTiers,
+    ) -> Result<(), QuidError> {
         let mission = Self::get_mission(env.clone(), mission_id)?;
         mission.owner.require_auth();
         if tiers.thresholds.len() != tiers.bps.len() || tiers.thresholds.is_empty() {
@@ -419,70 +362,6 @@ impl QuidStoreContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, 100_000, 500_000);
-        Ok(())
-    }
-
-    /// Set or clear (`None`) the protocol-wide submission rate limit (SC-021).
-    /// Admin only: `admin` must be the address `initialize` stored and must
-    /// authorize the call. Any other address fails with `Unauthorized`.
-    pub fn set_rate_limit(
-        env: Env,
-        admin: Address,
-        config: Option<RateLimit>,
-    ) -> Result<(), QuidError> {
-        if admin != Self::get_admin(env.clone())? {
-            return Err(QuidError::Unauthorized);
-        }
-        Self::require_admin(&env)?;
-        let key = DataKey::SubmissionRateLimit;
-        if let Some(cfg) = config {
-            env.storage().instance().set(&key, &cfg);
-        } else {
-            env.storage().instance().remove(&key);
-        }
-        Ok(())
-    }
-
-    /// Get current protocol-wide submission rate limit (SC-021).
-    pub fn get_rate_limit(env: Env) -> Option<RateLimit> {
-        env.storage().instance().get(&DataKey::SubmissionRateLimit)
-    }
-
-    /// Check and record hunter submission under the rolling rate limit window (SC-021).
-    fn check_and_update_rate_limit(env: &Env, hunter: &Address) -> Result<(), QuidError> {
-        let rate_limit: Option<RateLimit> =
-            env.storage().instance().get(&DataKey::SubmissionRateLimit);
-
-        let Some(limit) = rate_limit else {
-            return Ok(());
-        };
-
-        let now = env.ledger().timestamp();
-        let key = DataKey::HunterWindow(hunter.clone());
-        let current_window: Option<HunterWindowRecord> = env.storage().temporary().get(&key);
-
-        let record = match current_window {
-            Some(w) if now < w.window_start.saturating_add(limit.window_secs) => {
-                if w.count >= limit.max {
-                    return Err(QuidError::RateLimited);
-                }
-                HunterWindowRecord {
-                    window_start: w.window_start,
-                    count: w.count.saturating_add(1),
-                }
-            }
-            _ => HunterWindowRecord {
-                window_start: now,
-                count: 1,
-            },
-        };
-
-        let ttl_ledgers = ((limit.window_secs / 5) + 1).max(1) as u32;
-        env.storage().temporary().set(&key, &record);
-        env.storage()
-            .temporary()
-            .extend_ttl(&key, ttl_ledgers, ttl_ledgers);
-
         Ok(())
     }
 
@@ -534,8 +413,6 @@ impl QuidStoreContract {
             return Err(QuidError::MissionExpired);
         }
 
-        Self::check_and_update_rate_limit(&env, &hunter)?;
-
         if mission.status != MissionStatus::Open && mission.status != MissionStatus::Started {
             return Err(QuidError::MissionNotOpen);
         }
@@ -584,7 +461,7 @@ impl QuidStoreContract {
         env.storage().persistent().set(&stake_key, &actual_stake);
         env.storage()
             .persistent()
-            .extend_ttl(&stake_key, RECORD_TTL_LEDGERS, RECORD_TTL_LEDGERS);
+            .extend_ttl(&stake_key, 5184000, 5184000);
 
         let submission = Submission {
             hunter: hunter.clone(),
@@ -596,13 +473,12 @@ impl QuidStoreContract {
         env.storage().persistent().set(&key, &submission);
         env.storage()
             .persistent()
-            .extend_ttl(&key, RECORD_TTL_LEDGERS, RECORD_TTL_LEDGERS);
+            .extend_ttl(&key, 5184000, 5184000);
 
         SubNewEvent {
             mission_id,
             hunter,
             ipfs_cid: submission.ipfs_cid,
-            stake_amount,
         }
         .publish(&env);
 
@@ -657,14 +533,7 @@ impl QuidStoreContract {
         env.storage().persistent().set(&key, &updated_submission);
         env.storage()
             .persistent()
-            .extend_ttl(&key, RECORD_TTL_LEDGERS, RECORD_TTL_LEDGERS);
-
-        SubUpdateEvent {
-            mission_id,
-            hunter,
-            ipfs_cid: updated_submission.ipfs_cid,
-        }
-        .publish(&env);
+            .extend_ttl(&key, 5184000, 5184000);
 
         Ok(())
     }
@@ -701,8 +570,8 @@ impl QuidStoreContract {
             .persistent()
             .get::<DataKey, TestRequirement>(&DataKey::MissionTestRequirement(mission_id))
         {
-            let ok =
-                ProofRegistryClient::new(&env, &req.registry).has_valid_proof(&mission_id, &hunter);
+            let ok = ProofRegistryClient::new(&env, &req.registry)
+                .has_valid_proof(&mission_id, &hunter);
             if !ok {
                 return Err(QuidError::ProofMissing);
             }
@@ -715,7 +584,7 @@ impl QuidStoreContract {
             &mission.reward_amount,
         );
 
-        let stake_refund = Self::release_stake(
+        Self::release_stake(
             &env,
             mission_id,
             hunter.clone(),
@@ -724,39 +593,24 @@ impl QuidStoreContract {
 
         submission.status = SubmissionStatus::Paid;
         env.storage().persistent().set(&key, &submission);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, RECORD_TTL_LEDGERS, RECORD_TTL_LEDGERS);
 
         mission.participants_count += 1;
         if mission.max_participants > 0 && mission.participants_count >= mission.max_participants {
             mission.status = MissionStatus::Completed;
         }
-
-        // Reputation is opt-in: a store with no registry configured pays out
-        // exactly as before, so wiring this up is non-breaking.
-        Self::attest_payout(&env, mission_id, &hunter, &submission.ipfs_cid)?;
         env.storage()
             .persistent()
             .set(&DataKey::Mission(mission_id), &mission);
-        Self::extend_mission_ttl(&env, mission_id);
 
         PayoutDoneEvent {
             mission_id,
             hunter: hunter.clone(),
-            gross_amount: mission.reward_amount,
-            fee_amount: 0,
-            net_amount: mission.reward_amount,
         }
         .publish(&env);
-        if stake_refund > 0 {
-            StakeRefundEvent {
-                mission_id,
-                hunter: hunter.clone(),
-                amount: stake_refund,
-            }
-            .publish(&env);
-        }
+
+        // Reputation is opt-in: a store with no registry configured pays out
+        // exactly as before, so wiring this up is non-breaking.
+        Self::attest_payout(&env, mission_id, &hunter, &submission.ipfs_cid)?;
 
         Ok(())
     }
@@ -802,20 +656,11 @@ impl QuidStoreContract {
         env.storage().persistent().set(&key, &submission);
         env.storage()
             .persistent()
-            .extend_ttl(&key, RECORD_TTL_LEDGERS, RECORD_TTL_LEDGERS);
+            .extend_ttl(&key, 5184000, 5184000);
 
-        if stake_refunded > 0 {
-            StakeRefundEvent {
-                mission_id,
-                hunter: hunter.clone(),
-                amount: stake_refunded,
-            }
-            .publish(&env);
-        }
         SubmissionRejectedEvent {
             mission_id,
             hunter,
-            owner: mission.owner,
             stake_refunded,
         }
         .publish(&env);
@@ -854,14 +699,8 @@ impl QuidStoreContract {
         env.storage()
             .persistent()
             .set(&DataKey::Mission(mission_id), &mission);
-        Self::extend_mission_ttl(&env, mission_id);
 
-        MissionCancelEvent {
-            mission_id,
-            owner: mission.owner,
-            refund_amount,
-        }
-        .publish(&env);
+        MissionCancelEvent { mission_id }.publish(&env);
 
         Ok(())
     }
@@ -889,13 +728,17 @@ impl QuidStoreContract {
             mission.description_cid = cid.clone();
         }
 
-        Self::store_mission(&env, &mission);
+        env.storage()
+            .persistent()
+            .set(&DataKey::Mission(mission_id), &mission);
+        env.storage()
+            .persistent()
+            .extend_ttl(&DataKey::Mission(mission_id), 5184000, 5184000);
 
         MissionMetadataUpdatedEvent {
             mission_id,
             title: mission.title.clone(),
             description_cid: mission.description_cid.clone(),
-            owner: mission.owner,
         }
         .publish(&env);
 
@@ -946,11 +789,9 @@ impl QuidStoreContract {
         env.storage()
             .persistent()
             .set(&DataKey::Mission(mission_id), &mission);
-        Self::extend_mission_ttl(&env, mission_id);
 
         MissionExpiredEvent {
             mission_id,
-            owner: mission.owner,
             refunded: refund_amount,
         }
         .publish(&env);
@@ -971,14 +812,8 @@ impl QuidStoreContract {
         env.storage()
             .persistent()
             .set(&DataKey::Mission(id), &mission);
-        Self::extend_mission_ttl(&env, id);
 
-        MissionPauseEvent {
-            mission_id: id,
-            owner: mission.owner,
-            status: Self::mission_status_symbol(&env, mission.status),
-        }
-        .publish(&env);
+        MissionPauseEvent { mission_id: id }.publish(&env);
         Ok(())
     }
 
@@ -989,21 +824,10 @@ impl QuidStoreContract {
     ) -> Result<(), QuidError> {
         let mut mission = Self::get_mission(env.clone(), mission_id)?;
         mission.owner.require_auth();
-        let previous_status = mission.status;
         mission.status = new_status;
-
-        MissionStatusChangeEvent {
-            mission_id,
-            actor: mission.owner.clone(),
-
-            previous_status: Self::mission_status_symbol(&env, previous_status),
-            new_status: Self::mission_status_symbol(&env, new_status),
-        }
-        .publish(&env);
         env.storage()
             .persistent()
             .set(&DataKey::Mission(mission_id), &mission);
-        Self::extend_mission_ttl(&env, mission_id);
         Ok(())
     }
 
@@ -1017,89 +841,20 @@ impl QuidStoreContract {
     ) -> Result<(), QuidError> {
         let mission = Self::get_mission(env.clone(), mission_id)?;
         mission.owner.require_auth();
-        let amount = Self::slash_stake(&env, mission_id, hunter.clone(), stake_token.clone())?;
-        StakeSlashEvent {
-            mission_id,
-            owner: mission.owner,
-            hunter,
-            token: stake_token,
-            amount,
+        Self::slash_stake(&env, mission_id, hunter, stake_token)
+    }
+
+    /// Configure the reusable hunter stake pool. The pool must separately
+    /// allow-list this store with `set_locker` before pooled submissions work.
+    pub fn set_staking_pool(env: Env, new_pool: Address) {
+        if let Some(current) = Self::staking_pool(&env) {
+            current.require_auth();
+        } else {
+            new_pool.require_auth();
         }
-        .publish(&env);
-        Ok(())
-    }
-
-    /// One-time setup: record the admin that may configure the linked contracts.
-    ///
-    /// Call this in the same script that deploys the store, before anything
-    /// else. Until it runs there is no admin and every `set_*` entrypoint fails
-    /// with `NotInitialized`; whoever calls `initialize` first becomes the admin,
-    /// so deploy and initialize back to back and confirm with `get_admin`.
-    ///
-    /// `admin` must authorize the call, so the slot can only ever be given to an
-    /// address whose key the caller controls (never a typo or someone else's
-    /// address). A second call fails with `AlreadyInitialized` and leaves the
-    /// admin untouched.
-    ///
-    /// Mission entrypoints do not need an admin and work before this runs.
-    pub fn initialize(env: Env, admin: Address) -> Result<(), QuidError> {
-        if env.storage().instance().has(&DataKey::Admin) {
-            return Err(QuidError::AlreadyInitialized);
-        }
-        admin.require_auth();
-        env.storage().instance().set(&DataKey::Admin, &admin);
-        Self::bump_instance(&env);
-        Ok(())
-    }
-
-    /// The configured admin, or `NotInitialized` before `initialize` has run.
-    pub fn get_admin(env: Env) -> Result<Address, QuidError> {
-        env.storage()
-            .instance()
-            .get(&DataKey::Admin)
-            .ok_or(QuidError::NotInitialized)
-    }
-
-    /// Load the admin and require its authorization. Fails with
-    /// `NotInitialized` (before asking for any signature) when no admin exists.
-    fn require_admin(env: &Env) -> Result<Address, QuidError> {
-        let admin: Address = env
-            .storage()
-            .instance()
-            .get(&DataKey::Admin)
-            .ok_or(QuidError::NotInitialized)?;
-        admin.require_auth();
-        Self::bump_instance(env);
-        Ok(admin)
-    }
-
-    fn bump_instance(env: &Env) {
-        env.storage()
-            .instance()
-            .extend_ttl(INSTANCE_TTL_LEDGERS, INSTANCE_TTL_LEDGERS);
-    }
-
-    /// Top a mission record back up after it was rewritten. A `set` on an
-    /// existing entry does not touch its TTL, so without this a mission that is
-    /// only ever paused, cancelled or paid out could be archived while it is
-    /// still live.
-    fn extend_mission_ttl(env: &Env, mission_id: u64) {
-        env.storage().persistent().extend_ttl(
-            &DataKey::Mission(mission_id),
-            RECORD_TTL_LEDGERS,
-            RECORD_TTL_LEDGERS,
-        );
-    }
-
-    /// Configure the reusable hunter stake pool. Admin only. The pool must
-    /// separately allow-list this store with `set_locker` before pooled
-    /// submissions work.
-    pub fn set_staking_pool(env: Env, new_pool: Address) -> Result<(), QuidError> {
-        Self::require_admin(&env)?;
         env.storage()
             .instance()
             .set(&DataKey::StakingPool, &new_pool);
-        Ok(())
     }
 
     pub fn get_staking_pool(env: Env) -> Result<Address, QuidError> {
@@ -1111,59 +866,6 @@ impl QuidStoreContract {
             .instance()
             .get(&DataKey::MissionCount)
             .unwrap_or(0)
-    }
-
-    /// Paginated read of every mission, oldest first, in pages of at most 25.
-    /// `start` is a 0-based offset into the global mission list.
-    pub fn list_missions(env: Env, start: u64, limit: u32) -> Vec<Mission> {
-        let cap = u64::from(limit.min(25));
-        let total = Self::get_mission_count(env.clone());
-        let mut result = Vec::new(&env);
-        let end = start.saturating_add(cap).min(total);
-        let mut offset = start;
-        while offset < end {
-            let mission_id = offset + 1;
-            if let Some(mission) = env
-                .storage()
-                .persistent()
-                .get::<_, Mission>(&DataKey::Mission(mission_id))
-            {
-                result.push_back(mission);
-            }
-            offset += 1;
-        }
-        result
-    }
-
-    /// Paginated read of a creator's missions, oldest first, in pages of at most 25.
-    /// `start` is a 0-based offset into that creator's owner index.
-    pub fn list_owner_missions(env: Env, owner: Address, start: u32, limit: u32) -> Vec<Mission> {
-        let cap: u32 = if limit == 0 { 0 } else { limit.min(25) };
-        let owner_count: u32 = env
-            .storage()
-            .persistent()
-            .get(&DataKey::OwnerMissionCount(owner.clone()))
-            .unwrap_or(0);
-        let mut result = Vec::new(&env);
-        let mut i = start;
-        let end = start.saturating_add(cap).min(owner_count);
-        while i < end {
-            if let Some(mission_id) = env
-                .storage()
-                .persistent()
-                .get::<_, u64>(&DataKey::OwnerMissionAt(owner.clone(), i))
-            {
-                if let Some(mission) = env
-                    .storage()
-                    .persistent()
-                    .get::<_, Mission>(&DataKey::Mission(mission_id))
-                {
-                    result.push_back(mission);
-                }
-            }
-            i = i.saturating_add(1);
-        }
-        result
     }
 
     pub fn mission_exists(env: Env, mission_id: u64) -> bool {
@@ -1206,37 +908,24 @@ impl QuidStoreContract {
         count
     }
 
-    fn store_mission(env: &Env, mission: &Mission) {
-        let key = DataKey::Mission(mission.id);
-        env.storage().persistent().set(&key, mission);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, RECORD_TTL_LEDGERS, RECORD_TTL_LEDGERS);
-    }
-
-    fn mission_status_symbol(env: &Env, status: MissionStatus) -> Symbol {
-        let status = match status {
-            MissionStatus::Created => "created",
-            MissionStatus::Open => "open",
-            MissionStatus::Started => "started",
-            MissionStatus::Paused => "paused",
-            MissionStatus::Completed => "completed",
-            MissionStatus::Cancelled => "cancelled",
-        };
-        Symbol::new(env, status)
-    }
-
     fn staking_pool(env: &Env) -> Option<Address> {
         env.storage().instance().get(&DataKey::StakingPool)
     }
 
-    /// Point the store at a `quid-moderation-registry` (#305). Admin only.
-    pub fn set_moderation_registry(env: Env, new_registry: Address) -> Result<(), QuidError> {
-        Self::require_admin(&env)?;
+    /// Point the store at a `quid-moderation-registry` (#305).
+    ///
+    /// Same handover rule as `set_fee_collector`: the first caller must
+    /// authorize as the new registry, and afterwards only the current
+    /// registry can move the slot.
+    pub fn set_moderation_registry(env: Env, new_registry: Address) {
+        if let Some(current) = Self::moderation_registry(&env) {
+            current.require_auth();
+        } else {
+            new_registry.require_auth();
+        }
         env.storage()
             .instance()
             .set(&DataKey::ModerationRegistry, &new_registry);
-        Ok(())
     }
 
     pub fn get_moderation_registry(env: Env) -> Result<Address, QuidError> {
@@ -1247,22 +936,67 @@ impl QuidStoreContract {
         env.storage().instance().get(&DataKey::ModerationRegistry)
     }
 
-    /// Set the protocol treasury address, the slash destination. Admin only.
-    pub fn set_treasury(env: Env, new_treasury: Address) -> Result<(), QuidError> {
-        Self::require_admin(&env)?;
+    /// Set the protocol treasury address. Must be called by the treasury itself.
+    
+    /// Admin-gated WASM upgrade (SC-004).
+    pub fn upgrade(env: Env, admin: Address, new_wasm_hash: BytesN<32>) -> Result<u32, QuidError> {
+        let stored = Self::require_admin(&env)?;
+        admin.require_auth();
+        if admin != stored {
+            return Err(QuidError::NotAuthorized);
+        }
+        let (_old, new_v) = upgrade::upgrade_to(&env, new_wasm_hash)?;
+        Ok(new_v)
+    }
+
+    pub fn version(env: Env) -> u32 {
+        upgrade::version(&env)
+    }
+
+    fn require_admin(env: &Env) -> Result<Address, QuidError> {
+        env.storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .ok_or(QuidError::NotInitialized)
+    }
+
+    pub fn set_treasury(env: Env, new_treasury: Address) {
+        // If a treasury is already set, only the current treasury may update it.
+        if let Some(current_treasury) = env
+            .storage()
+            .instance()
+            .get::<_, Address>(&DataKey::Treasury)
+        {
+            current_treasury.require_auth();
+        } else {
+            // Initial set: require authorization from the new treasury address.
+            new_treasury.require_auth();
+        }
+
         env.storage()
             .instance()
             .set(&DataKey::Treasury, &new_treasury);
-        Ok(())
     }
 
-    /// Point the store at a `quid-fee-collector` vault. Admin only.
-    pub fn set_fee_collector(env: Env, new_collector: Address) -> Result<(), QuidError> {
-        Self::require_admin(&env)?;
+    /// Point the store at a `quid-fee-collector` vault.
+    ///
+    /// Follows the same handover rule as `set_treasury`: the first caller to
+    /// claim the slot must authorize as the new collector, and afterwards only
+    /// the current collector can move it.
+    pub fn set_fee_collector(env: Env, new_collector: Address) {
+        if let Some(current) = env
+            .storage()
+            .instance()
+            .get::<_, Address>(&DataKey::FeeCollector)
+        {
+            current.require_auth();
+        } else {
+            new_collector.require_auth();
+        }
+
         env.storage()
             .instance()
             .set(&DataKey::FeeCollector, &new_collector);
-        Ok(())
     }
 
     /// Get the configured protocol fee vault.
@@ -1274,13 +1008,21 @@ impl QuidStoreContract {
     }
 
     /// Point the store at a `quid-reputation` registry so a settled payout
-    /// issues a `quid-payout` attestation for the hunter. Admin only.
-    pub fn set_reputation_contract(env: Env, new_reputation: Address) -> Result<(), QuidError> {
-        Self::require_admin(&env)?;
+    /// issues a `quid-payout` attestation for the hunter.
+    ///
+    /// Same handover rule as `set_treasury` / `set_fee_collector`: the first
+    /// caller to claim the slot must authorize as the new registry, and after
+    /// that only the current registry can move it.
+    pub fn set_reputation_contract(env: Env, new_reputation: Address) {
+        if let Some(current) = Self::reputation_contract(&env) {
+            current.require_auth();
+        } else {
+            new_reputation.require_auth();
+        }
+
         env.storage()
             .instance()
             .set(&DataKey::ReputationContract, &new_reputation);
-        Ok(())
     }
 
     /// Get the configured reputation registry.
@@ -1410,7 +1152,7 @@ impl QuidStoreContract {
         mission_id: u64,
         hunter: Address,
         stake_token: Address,
-    ) -> Result<i128, QuidError> {
+    ) -> Result<(), QuidError> {
         let key = DataKey::HunterStake(mission_id, hunter.clone());
 
         let amount: i128 = env
@@ -1427,7 +1169,7 @@ impl QuidStoreContract {
                 &stake_token,
             );
             env.storage().persistent().remove(&key);
-            return Ok(amount);
+            return Ok(());
         }
 
         let treasury = Self::get_treasury(env.clone())?;
@@ -1440,7 +1182,7 @@ impl QuidStoreContract {
 
         env.storage().persistent().remove(&key);
 
-        Ok(amount)
+        Ok(())
     }
 
     /// Release a stake lock back to the hunter's available pool balance.
@@ -1450,27 +1192,33 @@ impl QuidStoreContract {
     fn release_stake(env: &Env, mission_id: u64, hunter: Address, stake_token: Address) -> i128 {
         let key = DataKey::HunterStake(mission_id, hunter.clone());
 
-        let Some(amount) = env.storage().persistent().get::<DataKey, i128>(&key) else {
-            return 0;
-        };
+        if env.storage().persistent().has(&key) {
+            if let Some(pool) = Self::staking_pool(env) {
+                StakingPoolClient::new(env, &pool).unlock_for_mission(
+                    &env.current_contract_address(),
+                    &mission_id,
+                    &hunter,
+                    &stake_token,
+                );
+                let unlocked: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+                env.storage().persistent().remove(&key);
+                return unlocked;
+            }
+        }
 
-        if let Some(pool) = Self::staking_pool(env) {
-            StakingPoolClient::new(env, &pool).unlock_for_mission(
-                &env.current_contract_address(),
-                &mission_id,
-                &hunter,
-                &stake_token,
-            );
-        } else {
+        if let Some(amount) = env.storage().persistent().get::<DataKey, i128>(&key) {
             token::Client::new(env, &stake_token).transfer(
                 &env.current_contract_address(),
                 &hunter,
                 &amount,
             );
+
+            env.storage().persistent().remove(&key);
+
+            return amount;
         }
 
-        env.storage().persistent().remove(&key);
-        amount
+        0
     }
 }
 mod test;

@@ -111,7 +111,15 @@ model AuditEntry {
   @@map("audit_entries")
 }
 
+enum Network {
+  testnet
+  mainnet
+
+  @@map("network")
+}
+
 model Mission {
+
   id                String        @id @default(uuid()) @map("id")
   ownerAddress      String        @map("owner_address")
   title             String        @map("title")
@@ -123,6 +131,7 @@ model Mission {
   maxParticipants   Int           @default(0) @map("max_participants")
   participantsCount Int           @default(0) @map("participants_count")
   status            MissionStatus @default(OPEN) @map("status")
+  network           Network       @default(testnet) @map("network")
   aiSummary         String        @map("ai_summary")
   minAssetToken     String?       @map("min_asset_token")
   minAssetAmount    Decimal       @default(0) @map("min_asset_amount") @db.Decimal(39, 0)
@@ -179,7 +188,9 @@ model MissionDraft {
 }
 
 model Submission {
+  // Inherited from mission for indexing; always written from mission.network
   id              String           @id @default(uuid()) @map("id")
+  network         Network          @default(testnet) @map("network")
   missionId       String           @map("mission_id")
   hunterAddress   String           @map("hunter_address")
   ipfsCid         String           @map("ipfs_cid")
@@ -209,6 +220,7 @@ model Submission {
 
 model IndexerState {
   id         Int      @id @default(1) @map("id")
+  network    Network  @default(testnet) @map("network")
   lastLedger BigInt   @map("last_ledger")
   lastCursor String?  @map("last_cursor")
   updatedAt  DateTime @updatedAt @map("updated_at")
@@ -284,6 +296,8 @@ model WebhookSubscription {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
+  deliveries WebhookDelivery[]
+
   @@index([ownerAddress])
   @@map("webhook_subscriptions")
 }
@@ -342,6 +356,7 @@ model Dispute {
 }
 
 model Cashout {
+  network Network @default(testnet) @map("network")
   id            String        @id @default(uuid()) @map("id")
   seedKey       String        @unique @map("seed_key")
   hunterAddress String        @map("hunter_address")
@@ -374,4 +389,40 @@ model LeaderboardEntry {
   @@unique([period, address])
   @@index([period, rank])
   @@map("leaderboard_entries")
+}
+
+
+model WebhookDelivery {
+  id                   String   @id @default(uuid()) @map("id")
+  subscriptionId       String   @map("subscription_id")
+  eventId              String   @map("event_id")
+  eventType            String   @map("event_type")
+  status               String   @map("status")
+  attempts             Int      @default(0) @map("attempts")
+  lastStatusCode       Int?     @map("last_status_code")
+  lastError            String?  @map("last_error")
+  nextAttemptAt        DateTime? @map("next_attempt_at")
+  consecutiveFailures  Int      @default(0) @map("consecutive_failures")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  subscription WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([subscriptionId])
+  @@map("webhook_deliveries")
+}
+
+
+model ProofOfTest {
+  id        String   @id @default(uuid()) @map("id")
+  network   Network  @default(testnet) @map("network")
+  missionId String   @map("mission_id")
+  hunter    String   @map("hunter")
+  txHash    String   @map("tx_hash")
+  valid     Boolean  @default(false) @map("valid")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([network, missionId, hunter])
+  @@map("proofs_of_test")
 }

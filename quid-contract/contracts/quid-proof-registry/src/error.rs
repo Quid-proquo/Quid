@@ -17,4 +17,8 @@ pub enum ProofError {
     StoreNotSet = 12,
     ProbeNotConfigured = 13,
     ProbeInteractionMissing = 14,
+    ChallengeWindowClosed = 15,
+    NotChallenged = 16,
+    AlreadyChallenged = 17,
+    ArbiterNotSet = 18,
 }
