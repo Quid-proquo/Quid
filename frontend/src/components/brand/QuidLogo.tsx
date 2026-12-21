@@ -18,7 +18,7 @@ export default function QuidLogo({
 }: QuidLogoProps) {
   return (
     <div
-      className={`inline-flex items-center justify-center brutal-border brutal-shadow bg-foreground px-3 py-2 ${className}`}
+      className={`inline-flex items-center justify-center brutal-border brutal-shadow bg-brutal-ink px-3 py-2 ${className}`}
     >
       <Image
         src="/Quid Logo.png"

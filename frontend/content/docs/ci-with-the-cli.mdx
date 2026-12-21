@@ -1,0 +1,35 @@
+# CI with the CLI
+
+A Quid CLI for running missions from CI is **planned but not released**. Until it ships, you can drive the same flows from CI with the HTTP API and the Stellar CLI. This page shows how.
+
+## Authenticate a CI wallet
+
+The API uses SEP-10. A CI job signs the challenge with a dedicated testnet key (never your main wallet):
+
+```bash
+curl -s "$QUID_API/auth/challenge?address=$CI_PUBLIC_KEY" > challenge.json
+# sign challenge.transaction with the CI secret key, then:
+curl -s -X POST "$QUID_API/auth/verify" \
+  -H 'content-type: application/json' \
+  -d "{\"signedXdr\": \"$SIGNED_XDR\"}"
+```
+
+The response holds an `access_token` (a JWT). Send it as `Authorization: Bearer <token>`.
+
+## Open a mission per release
+
+1. Save a draft: `POST /missions/drafts` with the mission fields.
+2. Create the mission on-chain with the Stellar CLI (`stellar contract invoke ... -- create_mission ...`).
+3. Publish the draft with the on-chain id: `POST /missions/drafts/:id/publish`.
+
+Store the mission id as a build artifact so later jobs can read results.
+
+## Gate a release on results
+
+Poll `GET /missions/:id/submissions` (owner only) and fail the job when a submission reports a `critical` or `high` severity bug. Structured reports put severity in the `quid.report.v1` payload.
+
+## Keep secrets safe
+
+- Use a separate wallet holding only the budget for test missions.
+- Keep the secret key in your CI secret store, never in the repository.
+- Tokens expire; authenticate at the start of each job.

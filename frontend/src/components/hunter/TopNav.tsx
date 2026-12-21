@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, ChevronDown } from "lucide-react";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
 const topNavItems = [
   {
@@ -44,6 +45,7 @@ export default function TopNav() {
         </nav>
 
         <div className="ml-auto flex items-center gap-4 text-sm font-semibold">
+          <ThemeToggle variant="compact" />
           <Bell className="hidden size-5 text-foreground sm:block" />
           <span className="flex items-center gap-1">
             <Image

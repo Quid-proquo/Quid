@@ -6,11 +6,12 @@ import RewardSummary from "@/features/missions/RewardSummary";
 import MissionCtaBar from "@/features/missions/MissionCtaBar";
 import {
   fetchPublicMission,
-  getMissionQuestData,
+  getMissionWizardData,
   getMissionVisibility,
   type PublicMission,
 } from "@/lib/missions-api";
 import { getAbsoluteUrl } from "@/lib/site-url";
+import { SaveButton } from "@/features/missions/SaveButton";
 
 export const revalidate = 3600;
 
@@ -115,7 +116,7 @@ export default async function MissionDetailPage({ params }: MissionPageProps) {
   }
 
   const { mission } = lookup;
-  const quest = getMissionQuestData(mission);
+  const wizardData = getMissionWizardData(mission);
   const url = getAbsoluteUrl(`/missions/${encodeURIComponent(mission.id)}`);
   const structuredData = {
     "@context": "https://schema.org",
@@ -162,7 +163,10 @@ export default async function MissionDetailPage({ params }: MissionPageProps) {
         <p className="text-xs font-black uppercase tracking-widest text-brutal-pink">
           {mission.status} · {getMissionVisibility(mission)}
         </p>
-        <h1 className="mt-2 text-3xl font-black uppercase">{mission.title}</h1>
+        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+          <h1 className="text-3xl font-black uppercase">{mission.title}</h1>
+          <SaveButton missionId={mission.id} missionTitle={mission.title} />
+        </div>
         <p className="mt-2 text-sm text-muted-foreground">
           By {mission.owner?.displayName || "A Quid creator"}
         </p>
@@ -174,14 +178,14 @@ export default async function MissionDetailPage({ params }: MissionPageProps) {
           <RewardSummary mission={mission} />
         </div>
 
-        {quest ? (
+        {wizardData ? (
           <div className="mt-8 grid gap-6 sm:grid-cols-2">
-            {quest.testPlan ? (
+            {wizardData.testPlan ? (
               <div>
                 <h2 className="mb-3 text-sm font-black uppercase tracking-wide">
                   Test plan
                 </h2>
-                <TestPlanView testPlan={quest.testPlan} />
+                <TestPlanView testPlan={wizardData.testPlan} />
               </div>
             ) : null}
             <div>
@@ -191,16 +195,16 @@ export default async function MissionDetailPage({ params }: MissionPageProps) {
               <dl className="flex flex-col gap-3 text-sm">
                 <div>
                   <dt className="text-xs text-muted-foreground">Who can participate</dt>
-                  <dd className="mt-0.5">{quest.eligibility.whoCanParticipate}</dd>
+                  <dd className="mt-0.5">{wizardData.eligibility.whoCanParticipate}</dd>
                 </div>
                 <div>
                   <dt className="text-xs text-muted-foreground">Regions</dt>
-                  <dd className="mt-0.5">{quest.eligibility.eligibleRegions}</dd>
+                  <dd className="mt-0.5">{wizardData.eligibility.eligibleRegions}</dd>
                 </div>
                 <div>
                   <dt className="text-xs text-muted-foreground">Deadline</dt>
                   <dd className="mt-0.5">
-                    {new Date(quest.schedule.closingDateTime).toLocaleString()}
+                    {new Date(wizardData.schedule.closingDateTime).toLocaleString()}
                   </dd>
                 </div>
               </dl>

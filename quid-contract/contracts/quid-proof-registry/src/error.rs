@@ -14,4 +14,7 @@ pub enum ProofError {
     Replay = 9,
     ThresholdTooHigh = 10,
     InvalidThreshold = 11,
+    StoreNotSet = 12,
+    ProbeNotConfigured = 13,
+    ProbeInteractionMissing = 14,
 }

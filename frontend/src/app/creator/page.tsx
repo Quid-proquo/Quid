@@ -1,21 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowRight } from "lucide-react";
 import { StatsOverview } from "@/features/creators/StatsOverview";
 import type { TokenSpend, VerifiedTestRate } from "@/features/creators/StatsOverview";
-import { CreatorQuestCard } from "@/features/creators/CreatorQuestCard";
+import { CreatorMissionCard } from "@/features/creators/CreatorMissionCard";
 import { ResponsePreview } from "@/features/creators/ResponsePreview";
+import { summarizeReport, type Severity } from "@/features/reports/report-schema";
 import { DashboardSkeleton } from "@/features/creators/SkeletonLoaders";
 import {
   FirstTimeEmptyState,
-  NoQuestsEmptyState,
+  NoMissionsEmptyState,
   NoResponsesEmptyState,
 } from "@/features/creators/DashboardEmptyState";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useWallet } from "@/context/WalletProvider";
-import { creatorApiFetch } from "@/lib/creator-api";
+import { useQueries } from "@tanstack/react-query";
+import { api } from "@/lib/api/endpoints";
+import { missionKeys } from "@/lib/query/keys";
+import { useMyMissions } from "@/lib/query/missions";
 
 /**
  * Issue #325: creator dashboard, wired to `GET /missions/me` instead of
@@ -43,15 +47,7 @@ interface MissionResponse {
   _count?: { submissions?: number };
 }
 
-interface SubmissionResponse {
-  id: string;
-  status: SubmissionStatus;
-  createdAt: string;
-  updatedAt: string;
-  hunter?: { address: string; displayName: string | null };
-}
-
-interface DashboardQuest {
+interface DashboardMission {
   id: string;
   title: string;
   category: string;
@@ -69,8 +65,10 @@ interface DashboardResponsePreview {
   id: string;
   missionId: string;
   respondentName: string;
-  questTitle: string;
+  missionTitle: string;
   timeSinceSubmission: string;
+  /** FE-059: severity of a structured report, when the payload is one. */
+  severity?: Severity;
   status: SubmissionStatus;
   rewardToken: string;
   createdAt: string;
@@ -90,12 +88,12 @@ interface DashboardState {
   loading: boolean;
   error: string | null;
   isFirstTime: boolean;
-  quests: DashboardQuest[];
+  dashboardMissions: DashboardMission[];
   responses: DashboardResponsePreview[];
   stats: DashboardStats;
 }
 
-const questIcons = ["/namelogo.png", "/namelogo.png", "/namelogo.png", "/namelogo.png"];
+const missionIcons = ["/namelogo.png", "/namelogo.png", "/namelogo.png", "/namelogo.png"];
 
 const MAX_RECENT_MISSIONS_FOR_RESPONSES = 3;
 const MAX_RESPONSES_SHOWN = 3;
@@ -180,7 +178,7 @@ function getSpendByToken(missions: MissionResponse[]): TokenSpend[] {
   );
 }
 
-function mapMissionToDashboardQuest(mission: MissionResponse): DashboardQuest {
+function mapMissionToDashboardMission(mission: MissionResponse): DashboardMission {
   const metadata = asRecord(mission.metadata);
   const token = getTokenIdentity(mission);
   return {
@@ -214,147 +212,164 @@ function DashboardHeader() {
   );
 }
 
+type MissionSubmissions = {
+  mission: MissionResponse;
+  submissions: Array<{
+    id: string;
+    status: SubmissionStatus;
+    createdAt: string;
+    updatedAt: string;
+    hunter?: { address: string; displayName: string | null };
+    textPayload?: string | null;
+  }>;
+};
+
+/** FE-085: derive the dashboard from cached missions + submissions queries. */
+function buildDashboardState(
+  missions: MissionResponse[],
+  submissionsByMission: MissionSubmissions[],
+  submissionDataComplete: boolean,
+): DashboardState {
+  const activeMissions = missions.filter(
+    (m) => m.status === "OPEN" || m.status === "STARTED",
+  );
+  const missionsWithSubmissions = missions.filter(
+    (m) => (m._count?.submissions ?? 0) > 0,
+  );
+  const allSubmissions = submissionsByMission.flatMap((entry) => entry.submissions);
+  const approvedOrPaid = allSubmissions.filter(
+    (sub) => sub.status === "APPROVED" || sub.status === "PAID",
+  ).length;
+  const verifiedTestRate =
+    allSubmissions.length > 0
+      ? { approvedOrPaid, total: allSubmissions.length }
+      : null;
+
+  const dashboardMissions = activeMissions.slice(0, 4).map(mapMissionToDashboardMission);
+
+  // Best few missions to pull submission previews from: most recently
+  // updated ones that actually have submissions.
+  const previewMissions = [...missionsWithSubmissions]
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+    .slice(0, MAX_RECENT_MISSIONS_FOR_RESPONSES);
+
+  const responsePreviews = previewMissions
+    .flatMap((mission) => {
+      const submissions =
+        submissionsByMission.find((entry) => entry.mission.id === mission.id)
+          ?.submissions ?? [];
+      return submissions.map((sub) => ({
+        id: sub.id,
+        missionId: mission.id,
+        respondentName:
+          sub.hunter?.displayName ||
+          (sub.hunter?.address ? shortAddress(sub.hunter.address) : "Hunter"),
+        missionTitle: mission.title,
+        timeSinceSubmission: getRelativeTime(sub.createdAt),
+        severity: summarizeReport(sub.textPayload).severity,
+        status: sub.status,
+        rewardToken: mission.rewardToken,
+        createdAt: sub.createdAt,
+        updatedAt: sub.updatedAt,
+      }));
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, MAX_RESPONSES_SHOWN);
+
+  return {
+    loading: false,
+    error: null,
+    isFirstTime: missions.length === 0,
+    dashboardMissions,
+    responses: responsePreviews,
+    stats: {
+      activeMissions: activeMissions.length,
+      awaitingReview: allSubmissions.filter((sub) => sub.status === "PENDING").length,
+      spendByToken: getSpendByToken(activeMissions),
+      averageReportQuality: null,
+      verifiedTestRate,
+      submissionDataComplete,
+    },
+  };
+}
+
+const EMPTY_DASHBOARD: DashboardState = {
+  loading: true,
+  error: null,
+  isFirstTime: false,
+  dashboardMissions: [],
+  responses: [],
+  stats: {
+    activeMissions: 0,
+    awaitingReview: 0,
+    spendByToken: [],
+    averageReportQuality: null,
+    verifiedTestRate: null,
+    submissionDataComplete: true,
+  },
+};
+
 export default function CreatorDashboard() {
   const { connected, publicKey, connect } = useWallet();
   const router = useRouter();
-  const [state, setState] = useState<DashboardState>({
-    loading: true,
-    error: null,
-    isFirstTime: false,
-    quests: [],
-    responses: [],
-    stats: {
-      activeMissions: 0,
-      awaitingReview: 0,
-      spendByToken: [],
-      averageReportQuality: null,
-      verifiedTestRate: null,
-      submissionDataComplete: true,
-    },
+
+  // FE-085: `/missions/me` and each mission's submissions are cached queries.
+  const missionsQuery = useMyMissions(publicKey);
+  const missions = useMemo(() => (missionsQuery.data ?? []) as MissionResponse[], [missionsQuery.data]);
+  const missionsWithSubmissions = useMemo(
+    () => missions.filter((m) => (m._count?.submissions ?? 0) > 0),
+    [missions],
+  );
+  const submissionQueries = useQueries({
+    queries: missionsWithSubmissions.map((mission) => ({
+      queryKey: missionKeys.submissions(mission.id, publicKey ?? ""),
+      queryFn: () => api.missions.submissions(mission.id, publicKey as string),
+      enabled: Boolean(publicKey),
+    })),
   });
 
-  const fetchDashboardData = useCallback(async () => {
-    if (!publicKey) return;
+  const submissionsLoading = submissionQueries.some((q) => q.isPending);
+  const submissionsFailed = submissionQueries.some((q) => q.isError);
+  // Changes whenever any submissions query receives new data.
+  const submissionsVersion = submissionQueries.map((q) => q.dataUpdatedAt).join(",");
 
-    setState((prev) => ({ ...prev, loading: true, error: null }));
-
-    try {
-      const response = await creatorApiFetch("/missions/me", publicKey);
-      if (!response.ok) {
-        throw new Error(`Unable to load dashboard data (${response.status})`);
-      }
-
-      const missions = (await response.json()) as MissionResponse[];
-
-      const activeMissions = missions.filter(
-        (m) => m.status === "OPEN" || m.status === "STARTED",
-      );
-      const missionsWithSubmissions = missions.filter(
-        (m) => (m._count?.submissions ?? 0) > 0,
-      );
-
-      let submissionDataComplete = true;
-      const submissionsByMission = await Promise.all(
-        missionsWithSubmissions.map(async (mission) => {
-          try {
-            const subsRes = await creatorApiFetch(
-              `/missions/${mission.id}/submissions`,
-              publicKey,
-            );
-            if (!subsRes.ok) {
-              submissionDataComplete = false;
-              return { mission, submissions: [] };
-            }
-            const subs = (await subsRes.json()) as SubmissionResponse[];
-            return {
-              mission,
-              submissions: subs.map((sub) => ({
-                id: sub.id,
-                status: sub.status,
-                createdAt: sub.createdAt,
-                updatedAt: sub.updatedAt,
-                hunter: sub.hunter,
-              })),
-            };
-          } catch {
-            submissionDataComplete = false;
-            return { mission, submissions: [] };
-          }
-        }),
-      );
-
-      const allSubmissions = submissionsByMission.flatMap((entry) => entry.submissions);
-      const approvedOrPaid = allSubmissions.filter(
-        (sub) => sub.status === "APPROVED" || sub.status === "PAID",
-      ).length;
-      const verifiedTestRate =
-        allSubmissions.length > 0
-          ? { approvedOrPaid, total: allSubmissions.length }
-          : null;
-
-      const quests = activeMissions.slice(0, 4).map(mapMissionToDashboardQuest);
-
-      // Best few missions to pull submission previews from: most recently
-      // updated ones that actually have submissions.
-      const previewMissions = [...missionsWithSubmissions]
-        .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-        .slice(0, MAX_RECENT_MISSIONS_FOR_RESPONSES);
-
-      const responsePreviews = previewMissions
-        .flatMap((mission) => {
-          const submissions =
-            submissionsByMission.find((entry) => entry.mission.id === mission.id)
-              ?.submissions ?? [];
-          return submissions.map((sub) => ({
-            id: sub.id,
-            missionId: mission.id,
-            respondentName:
-              sub.hunter?.displayName ||
-              (sub.hunter?.address ? shortAddress(sub.hunter.address) : "Hunter"),
-            questTitle: mission.title,
-            timeSinceSubmission: getRelativeTime(sub.createdAt),
-            status: sub.status,
-            rewardToken: mission.rewardToken,
-            createdAt: sub.createdAt,
-            updatedAt: sub.updatedAt,
-          }));
-        })
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-        .slice(0, MAX_RESPONSES_SHOWN);
-
-      setState({
-        loading: false,
-        error: null,
-        isFirstTime: missions.length === 0,
-        quests,
-        responses: responsePreviews,
-        stats: {
-          activeMissions: activeMissions.length,
-          awaitingReview: allSubmissions.filter((sub) => sub.status === "PENDING").length,
-          spendByToken: getSpendByToken(activeMissions),
-          averageReportQuality: null,
-          verifiedTestRate,
-          submissionDataComplete,
-        },
-      });
-    } catch (err) {
-      setState((prev) => ({
-        ...prev,
+  const state = useMemo<DashboardState>(() => {
+    if (missionsQuery.error) {
+      return {
+        ...EMPTY_DASHBOARD,
         loading: false,
         error:
-          err instanceof Error
-            ? err.message
+          missionsQuery.error instanceof Error
+            ? missionsQuery.error.message
             : "Failed to load dashboard data. Please try again.",
-      }));
+      };
     }
-  }, [publicKey]);
+    if (missionsQuery.isPending || submissionsLoading) return EMPTY_DASHBOARD;
+    const submissionsByMission = missionsWithSubmissions.map((mission, index) => ({
+      mission,
+      submissions: (submissionQueries[index]?.data ?? []).map((sub) => ({
+        id: sub.id,
+        status: sub.status,
+        createdAt: sub.createdAt,
+        updatedAt: sub.updatedAt,
+        hunter: sub.hunter,
+        textPayload: sub.textPayload,
+      })),
+    }));
+    return buildDashboardState(missions, submissionsByMission, !submissionsFailed);
+    // `submissionQueries` is a new array every render; `submissionsVersion`
+    // tracks the data it carries.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missionsQuery.error, missionsQuery.isPending, submissionsLoading, submissionsFailed, missions, missionsWithSubmissions, submissionsVersion]);
 
-  useEffect(() => {
-    void fetchDashboardData();
-  }, [fetchDashboardData]);
+  const { refetch: refetchMissions } = missionsQuery;
+  const fetchDashboardData = useCallback(async () => {
+    await refetchMissions();
+    await Promise.all(submissionQueries.map((q) => q.refetch()));
+  }, [refetchMissions, submissionQueries]);
 
-  const handleCreateQuest = () => {
-    router.push("/creator/quests/new");
+  const handleCreateMission = () => {
+    router.push("/creator/missions/new");
   };
 
   if (!connected || !publicKey) {
@@ -444,7 +459,7 @@ export default function CreatorDashboard() {
           averageReportQuality={state.stats.averageReportQuality}
           verifiedTestRate={state.stats.verifiedTestRate}
           submissionDataComplete={state.stats.submissionDataComplete}
-          onCreateQuest={handleCreateQuest}
+          onCreateMission={handleCreateMission}
         />
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3 lg:gap-8">
@@ -455,7 +470,7 @@ export default function CreatorDashboard() {
               </h2>
               <button
                 type="button"
-                onClick={() => router.push("/creator/quests")}
+                onClick={() => router.push("/creator/missions")}
                 className="group flex cursor-pointer items-center space-x-1 text-sm font-bold uppercase text-foreground transition-colors hover:text-brutal-violet"
               >
                 <span>View all</span>
@@ -463,20 +478,20 @@ export default function CreatorDashboard() {
               </button>
             </div>
 
-            {state.quests.length === 0 ? (
-              <NoQuestsEmptyState onCreateQuest={handleCreateQuest} />
+            {state.dashboardMissions.length === 0 ? (
+              <NoMissionsEmptyState onCreateMission={handleCreateMission} />
             ) : (
               <div className="space-y-9">
-                {state.quests.map((quest, index) => (
-                  <CreatorQuestCard
-                    key={quest.id}
-                    id={quest.id}
-                    title={quest.title}
-                    category={quest.category}
-                    budget={quest.budget}
-                    dueDate={quest.dueDate}
-                    submissionCount={quest.submissionCount}
-                    icon={questIcons[index % questIcons.length]}
+                {state.dashboardMissions.map((mission, index) => (
+                  <CreatorMissionCard
+                    key={mission.id}
+                    id={mission.id}
+                    title={mission.title}
+                    category={mission.category}
+                    budget={mission.budget}
+                    dueDate={mission.dueDate}
+                    submissionCount={mission.submissionCount}
+                    icon={missionIcons[index % missionIcons.length]}
                   />
                 ))}
               </div>
@@ -490,7 +505,7 @@ export default function CreatorDashboard() {
               </h2>
               <button
                 type="button"
-                onClick={() => router.push("/creator/quests")}
+                onClick={() => router.push("/creator/missions")}
                 className="group flex cursor-pointer items-center space-x-1 text-sm font-bold uppercase text-foreground transition-colors hover:text-brutal-violet"
               >
                 <span>View all</span>
@@ -510,8 +525,9 @@ export default function CreatorDashboard() {
                     <ResponsePreview
                       id={response.id}
                       respondentName={response.respondentName}
-                      questTitle={response.questTitle}
+                      missionTitle={response.missionTitle}
                       timeSinceSubmission={response.timeSinceSubmission}
+                      severity={response.severity}
                     />
                     <p className="border-t border-foreground/20 px-3 py-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">
                       Status: {response.status}

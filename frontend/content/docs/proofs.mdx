@@ -1,0 +1,21 @@
+# Proofs
+
+Some missions require a **proof** before the creator can pay you. A proof is on-chain evidence, recorded in the `quid-proof-registry` contract, that you really performed the tested action.
+
+## How to tell
+
+The mission page says when a proof is required. Without one, the creator's payout transaction fails with **Proof required**, even after they approve your report.
+
+## Getting a proof recorded
+
+1. Do the action the mission asks for with the same wallet you submit from, for example a swap on the creator's testnet dApp.
+2. Keep the transaction hash. Add it to your report as **Linked transaction**.
+3. A registered verifier checks the transaction and records a signed proof for your wallet and that mission.
+
+Some missions need more than one verifier to sign (a higher threshold). Your proof counts once enough verifiers have signed.
+
+## Common problems
+
+- **Different wallet**: the proof is bound to the wallet that made the transaction. Submit from the same one.
+- **Expired signature**: signed proofs carry an expiry. If it lapses before payout, a verifier needs to sign again.
+- **Wrong network**: a mainnet transaction cannot prove a testnet mission, and the other way round.

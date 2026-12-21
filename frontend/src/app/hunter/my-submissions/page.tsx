@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   CalendarDays,
@@ -11,10 +11,8 @@ import {
 } from "lucide-react";
 import { useWallet } from "@/context/WalletProvider";
 import { toast } from "@/context/ToastContext";
-import {
-  ApiSessionExpiredError,
-  apiFetch,
-} from "@/lib/api/client";
+import { ApiSessionExpiredError } from "@/lib/api/client";
+import { useHunterSubmissions } from "@/lib/query/missions";
 import { PendingBadge } from "@/components/ui/PendingBadge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SkeletonList } from "@/components/ui/skeleton-list";
@@ -266,44 +264,37 @@ function SubmissionItem({
 
 export default function MySubmissionsPage() {
   const { connected, publicKey, authenticate } = useWallet();
-  const [state, setState] = useState<LoadState>({ phase: "idle" });
+  const [authError, setAuthError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<SubmissionTab>("review");
+  // FE-085: cached per wallet; invalidated after a new submission.
+  const submissionsQuery = useHunterSubmissions<MySubmission>(publicKey);
 
-  const load = useCallback(async () => {
-    if (!publicKey) return;
+  const state: LoadState = authError
+    ? { phase: "error", message: authError }
+    : !publicKey
+      ? { phase: "idle" }
+      : submissionsQuery.isFetching && !submissionsQuery.data
+        ? { phase: "loading" }
+        : submissionsQuery.error instanceof ApiSessionExpiredError
+          ? { phase: "session-expired" }
+          : submissionsQuery.error
+            ? {
+                phase: "error",
+                message:
+                  submissionsQuery.error instanceof Error
+                    ? submissionsQuery.error.message
+                    : "Unable to load submissions",
+              }
+            : submissionsQuery.data
+              ? { phase: "ready", submissions: submissionsQuery.data }
+              : { phase: "loading" };
 
-    setState({ phase: "loading" });
-    try {
-      const response = await apiFetch("/hunter/my-submissions", {
-        address: publicKey,
-      });
-      if (!response.ok) {
-        throw new Error(`Unable to load submissions (${response.status})`);
-      }
-      const submissions = (await response.json()) as MySubmission[];
-      setState({ phase: "ready", submissions });
-    } catch (error) {
-      if (error instanceof ApiSessionExpiredError) {
-        setState({ phase: "session-expired" });
-        return;
-      }
-      setState({
-        phase: "error",
-        message:
-          error instanceof Error ? error.message : "Unable to load submissions",
-      });
-    }
-  }, [publicKey]);
+  const load = async () => {
+    setAuthError(null);
+    await submissionsQuery.refetch();
+  };
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(timer);
-  }, [load]);
-
-  const submissions = useMemo(
-    () => (state.phase === "ready" ? state.submissions : EMPTY_SUBMISSIONS),
-    [state],
-  );
+  const submissions = state.phase === "ready" ? state.submissions : EMPTY_SUBMISSIONS;
 
   const counts = useMemo(() => {
     const result = {} as Record<SubmissionTab, number>;
@@ -328,13 +319,9 @@ export default function MySubmissionsPage() {
       await authenticate();
       await load();
     } catch (error) {
-      setState({
-        phase: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Authentication failed. Try again.",
-      });
+      setAuthError(
+        error instanceof Error ? error.message : "Authentication failed. Try again.",
+      );
     }
   };
 

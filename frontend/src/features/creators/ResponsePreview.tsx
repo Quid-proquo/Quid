@@ -1,20 +1,25 @@
 import React from 'react';
 import Image from 'next/image';
 import avatar from '../../../public/avatar.png';
+import { SeverityBadge } from '@/features/reports/ReportViewer';
+import type { Severity } from '@/features/reports/report-schema';
 
 interface ResponsePreviewProps {
   id: string;
   respondentName: string;
   respondentAvatar?: string;
-  questTitle: string;
+  missionTitle: string;
   timeSinceSubmission: string;
+  /** FE-059: severity badge for structured reports; omitted for legacy text. */
+  severity?: Severity;
 }
 
 export const ResponsePreview: React.FC<ResponsePreviewProps> = ({
   respondentName,
   respondentAvatar,
-  questTitle,
+  missionTitle,
   timeSinceSubmission,
+  severity,
 }) => {
   return (
     <div className="flex items-center p-2 sm:p-3  hover:bg-[#1a1a2e]/50 transition-colors cursor-pointer group">
@@ -37,8 +42,9 @@ export const ResponsePreview: React.FC<ResponsePreviewProps> = ({
             </p>
             <span className="text-foreground text-xs whitespace-nowrap flex-shrink-0">{timeSinceSubmission}</span>
           </div>
-          <p className="text-foreground text-xs truncate mt-0.5">
-            {questTitle}
+          <p className="text-foreground text-xs truncate mt-0.5 flex items-center gap-2">
+            {severity && <SeverityBadge severity={severity} />}
+            <span className="truncate">{missionTitle}</span>
           </p>
         </div>
       </div>

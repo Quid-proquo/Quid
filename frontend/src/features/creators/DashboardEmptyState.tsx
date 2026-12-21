@@ -40,15 +40,15 @@ export const EmptyState: React.FC<DashboardEmptyStateProps> = ({
 };
 
 // Specific empty states
-export const NoQuestsEmptyState: React.FC<{ onCreateQuest: () => void }> = ({
-  onCreateQuest,
+export const NoMissionsEmptyState: React.FC<{ onCreateMission: () => void }> = ({
+  onCreateMission,
 }) => {
   return (
     <EmptyState
       title="No Active Missions"
       description="You haven't created any missions yet. Create your first mission to start receiving test reports from hunters."
       actionLabel="Create Your First Mission"
-      onAction={onCreateQuest}
+      onAction={onCreateMission}
       icon={<FileText className="size-8 text-purple-400" />}
     />
   );
@@ -70,7 +70,7 @@ export const FirstTimeEmptyState: React.FC = () => {
       title="Start with a mission template"
       description="Choose a template to define your test, set a reward, and invite hunters. Templates open the mission builder."
       actionLabel="Use a template"
-      actionHref="/creator/quests/new"
+      actionHref="/creator/missions/new"
       icon={<FileText className="size-8 text-brutal-violet" />}
     />
   );

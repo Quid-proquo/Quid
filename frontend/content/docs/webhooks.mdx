@@ -1,0 +1,43 @@
+# Webhooks
+
+Webhooks let your own systems react to what happens on your missions, for example posting new reports to Slack or opening tickets.
+
+## Manage subscriptions
+
+All routes need a creator session (`Authorization: Bearer <token>`) and only ever touch your own subscriptions.
+
+| Method | Route | Purpose |
+|--------|-------|---------|
+| `POST` | `/webhooks/subscriptions` | Create a subscription |
+| `GET` | `/webhooks/subscriptions` | List yours |
+| `PATCH` | `/webhooks/subscriptions/:id` | Change URL, events, mission or `active` |
+| `DELETE` | `/webhooks/subscriptions/:id` | Remove it |
+| `POST` | `/webhooks/subscriptions/:id/rotate-secret` | Issue a new signing secret |
+
+Create one like this:
+
+```bash
+curl -X POST "$QUID_API/webhooks/subscriptions" \
+  -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"url":"https://example.com/quid","events":["submission.created"],"missionId":"<optional mission id>"}'
+```
+
+The response includes a `secret`. **It is shown once**; Quid only stores its hash. Rotate it if it leaks.
+
+## Limits and safety
+
+- Up to 10 subscriptions per wallet.
+- The URL must be public HTTPS. Private, loopback and link-local addresses are rejected, so a subscription cannot be pointed at internal services.
+- Leave `missionId` empty to receive events for all your missions.
+
+## Deliveries
+
+Managing subscriptions works today. Sending events to each subscription is being rolled out; until then, mission alerts go through the platform-wide notification webhook that the Quid team operates.
+
+When per-subscription delivery lands:
+
+- each request will be signed with your secret, so recompute the signature over the raw body and compare it in constant time before trusting it;
+- failed deliveries will be retried a limited number of times, so make your handler idempotent and ignore event ids you have already processed.
+
+This page will be updated with the exact header names when delivery ships.

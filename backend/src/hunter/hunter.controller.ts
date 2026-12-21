@@ -2,6 +2,7 @@ import { Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { HunterService } from './hunter.service';
+import { AuditRequestContext } from '../audit/audit.service';
 
 interface AuthenticatedRequest extends Request {
   user: {
@@ -34,6 +35,14 @@ export class HunterController {
     @Req() req: AuthenticatedRequest,
     @Param('submissionId') submissionId: string,
   ): Promise<unknown> {
-    return this.hunterService.claimSubmission(req.user.address, submissionId);
+    const context: AuditRequestContext = {
+      ip: req.ip,
+      userAgent: req.get?.('user-agent') ?? undefined,
+    };
+    return this.hunterService.claimSubmission(
+      req.user.address,
+      submissionId,
+      context,
+    );
   }
 }

@@ -22,7 +22,7 @@ export const StatsOverviewSkeleton: React.FC = () => {
   );
 };
 
-export const QuestCardSkeleton: React.FC = () => {
+export const MissionCardSkeleton: React.FC = () => {
   return (
     <div className="bg-card p-6 border-[2px] border-foreground/30 brutal-shadow">
       <div className="flex items-start justify-between">
@@ -75,7 +75,7 @@ export const DashboardSkeleton: React.FC = () => {
           </div>
           <div className="space-y-4">
             {[1, 2, 3, 4].map((i) => (
-              <QuestCardSkeleton key={i} />
+              <MissionCardSkeleton key={i} />
             ))}
           </div>
         </div>

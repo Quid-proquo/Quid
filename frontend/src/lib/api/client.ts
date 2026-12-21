@@ -2,6 +2,9 @@ import { getApiBaseUrl } from "@/lib/api-base";
 import { ApiUnreachableError } from "@/lib/api-network";
 import { signFreighterTransaction } from "@/lib/freighter-wallet";
 import type { Networks } from "@stellar/stellar-sdk";
+import { ensureOk } from "@/lib/api/errors";
+
+export { ApiError, isApiError, ensureOk, toApiError } from "@/lib/api/errors";
 
 /**
  * Issue #324: central API client and SEP-10 session.
@@ -180,4 +183,24 @@ export async function apiFetch(
   }
 
   return response;
+}
+
+/**
+ * FE-091: authenticated JSON request. Non-2xx responses throw a typed
+ * `ApiError` (with the backend's `code`) instead of leaking raw messages.
+ */
+export async function apiJson<T>(
+  path: string,
+  options: { address: string; init?: RequestInit },
+): Promise<T> {
+  const response = await ensureOk(await apiFetch(path, options));
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+/** FE-091: unauthenticated JSON request with the same typed errors. */
+export async function publicJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await ensureOk(await fetch(getApiUrl(path), init));
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
 }

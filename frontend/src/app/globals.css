@@ -1,7 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+/* FE-081: dark mode follows <html data-theme="dark"> (set before paint). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
 
 @theme inline {
   --color-background: var(--background);
@@ -75,6 +76,7 @@
 
 /* Brutalist design system — flat colors, hard shadows, thick borders */
 :root {
+  color-scheme: light;
   --radius: 0px;
   --background: #f4f0e6;
   --foreground: #0a0a0a;
@@ -127,7 +129,9 @@
   --brutal-grid-size: 24px;
 }
 
+[data-theme="dark"],
 .dark {
+  color-scheme: dark;
   --background: #0a0a0a;
   --foreground: #fffdf5;
   --card: #141414;
@@ -158,6 +162,18 @@
   --brutal-shadow-lg: 8px 8px 0 0 var(--foreground);
   --brutal-shadow-hover: 6px 6px 0 0 var(--foreground);
   --brutal-border: 3px solid var(--foreground);
+}
+
+/*
+ * FE-081: the bright brutal fills keep the same hue in both themes, so text
+ * placed on them must stay dark. Re-pointing --foreground inside them keeps
+ * `text-foreground` (and nested borders) readable in dark mode (WCAG AA).
+ */
+[data-theme="dark"] :is(.bg-brutal-yellow, .bg-brutal-cyan, .bg-brutal-pink, .bg-brutal-lime, .bg-brutal-orange, .bg-secondary, .bg-accent) {
+  --foreground: #0a0a0a;
+  --muted-foreground: #262626;
+  --card-foreground: #0a0a0a;
+  color: var(--foreground);
 }
 
 @layer base {

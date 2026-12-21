@@ -1,5 +1,6 @@
 import { getApiBaseUrl } from "@/lib/api-base";
-import type { QuestWizardData } from "@/components/creator/quests/wizard/types";
+import type { MissionWizardData } from "@/components/creator/missions/wizard/types";
+import { toApiError } from "@/lib/api/errors";
 
 /**
  * Issue #326: public (unauthenticated) `GET /missions` list client, shared by
@@ -50,16 +51,16 @@ export function isIndexableMission(mission: PublicMission): boolean {
 }
 
 /**
- * Issue #495: the wizard stores its full `QuestWizardData` under
- * `metadata.quest` (see QuestWizard.tsx). Pulled out here so the mission
+ * Issue #495: the wizard stores its full `MissionWizardData` under
+ * `metadata.mission` (see MissionWizard.tsx). Pulled out here so the mission
  * detail page can render the test plan, eligibility and schedule it wrote.
  */
-export function getMissionQuestData(mission: PublicMission): QuestWizardData | null {
+export function getMissionWizardData(mission: PublicMission): MissionWizardData | null {
   const metadata = mission.metadata;
   if (typeof metadata !== "object" || metadata === null) return null;
-  const quest = (metadata as Record<string, unknown>).quest;
-  if (typeof quest !== "object" || quest === null) return null;
-  return quest as QuestWizardData;
+  const wizardData = (metadata as Record<string, unknown>).mission;
+  if (typeof wizardData !== "object" || wizardData === null) return null;
+  return wizardData as MissionWizardData;
 }
 
 export async function fetchPublicMission(id: string): Promise<PublicMission | null> {
@@ -67,7 +68,7 @@ export async function fetchPublicMission(id: string): Promise<PublicMission | nu
     `${getApiBaseUrl()}/missions/${encodeURIComponent(id)}`
   );
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`Unable to load mission (${response.status})`);
+  if (!response.ok) throw await toApiError(response);
   return (await response.json()) as PublicMission;
 }
 
@@ -83,7 +84,7 @@ export async function fetchPublicMissions(
   const response = await fetch(`${getApiBaseUrl()}/missions${qs ? `?${qs}` : ""}`);
 
   if (!response.ok) {
-    throw new Error(`Unable to load missions (${response.status})`);
+    throw await toApiError(response);
   }
 
   return (await response.json()) as PublicMission[];

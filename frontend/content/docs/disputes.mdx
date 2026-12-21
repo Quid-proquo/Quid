@@ -1,0 +1,30 @@
+# Disputes
+
+If you believe a report was wrongly rejected, or an approved payout never arrived, you can open a dispute. Disputes run on the `quid-dispute` contract, so neither side can quietly change the outcome.
+
+## Before opening one
+
+Message the creator first. Most problems are misunderstandings: a missing step, an unclear screenshot, a different environment. A clear follow-up comment often fixes it.
+
+## Opening a dispute
+
+`create_dispute` takes:
+
+| Parameter | Meaning |
+|-----------|---------|
+| Respondent | Usually the mission creator |
+| Bond | Tokens you stake to show the dispute is serious |
+| Timeout | How long the dispute stays open |
+| Arbiter | Optional third party who can decide it |
+
+You can only have one open dispute per mission. Both sides may add to their bond with `stake_bond`.
+
+## How it ends
+
+- **Arbiter decision**: if an arbiter was named, they can award the whole bond pot to you or to the respondent before the deadline.
+- **Timeout**: if nobody decides in time, anyone can call `timeout_release`, and each party gets their own bond back.
+
+## Tips
+
+- Link the original report and the evidence in the dispute.
+- Only dispute when you would be comfortable with an arbiter reading everything. Frivolous disputes cost you the bond.

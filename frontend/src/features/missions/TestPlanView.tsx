@@ -1,5 +1,5 @@
 import { ExternalLink } from "lucide-react";
-import type { TestPlanData } from "@/components/creator/quests/wizard/types";
+import type { TestPlanData } from "@/components/creator/missions/wizard/types";
 
 const NETWORK_LABELS: Record<TestPlanData["network"], string> = {
   mainnet: "Mainnet",

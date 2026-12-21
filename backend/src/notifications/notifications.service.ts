@@ -10,7 +10,8 @@ import {
 import { InAppChannel } from './in-app.channel';
 import { WebhookChannel } from './webhook.channel';
 
-export type NotificationType = 'SUBMISSION_PAID' | 'SUBMISSION_REJECTED';
+export type NotificationType =
+  'SUBMISSION_PAID' | 'SUBMISSION_REJECTED' | 'MISSION_DEADLINE_REMINDER';
 
 interface SubmissionAlertRow {
   submissionId: string;
@@ -64,6 +65,56 @@ export class NotificationsService {
     hunterAddress: string,
   ): Promise<string | null> {
     return this.queueAlert(missionId, hunterAddress, 'SUBMISSION_REJECTED');
+  }
+
+  /**
+   * FE-042: queue a "a mission you saved closes soon" reminder. Returns the
+   * notification id, or `null` when it could not be recorded (never throws, so
+   * one bad row cannot stop the reminder job).
+   */
+  async notifyMissionDeadline(input: {
+    recipientAddress: string;
+    missionId: string;
+    missionTitle: string;
+    deadline: Date;
+  }): Promise<string | null> {
+    try {
+      const subject = `Closing soon: ${input.missionTitle}`;
+      const body = `"${input.missionTitle}", a mission you saved, closes at ${input.deadline.toISOString()}. Submit before the deadline to be eligible.`;
+
+      const notification = await this.prisma.notification.create({
+        data: {
+          recipientAddress: input.recipientAddress,
+          type: 'MISSION_DEADLINE_REMINDER',
+          subject,
+          body,
+          missionId: input.missionId,
+          payload: {
+            missionId: input.missionId,
+            missionTitle: input.missionTitle,
+            deadline: input.deadline.toISOString(),
+            type: 'MISSION_DEADLINE_REMINDER',
+          },
+        },
+        select: { id: true },
+      });
+
+      await this.prisma.notificationDelivery.createMany({
+        data: this.channels
+          .filter((channel) => channel.isEnabled())
+          .map((channel) => ({
+            notificationId: notification.id,
+            channel: channel.name,
+          })),
+      });
+
+      return notification.id;
+    } catch (error) {
+      this.logger.error(
+        `Failed to queue deadline reminder for ${input.recipientAddress} on mission ${input.missionId}: ${this.describe(error)}`,
+      );
+      return null;
+    }
   }
 
   /**

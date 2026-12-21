@@ -1,0 +1,32 @@
+# Proof-of-Test
+
+Proof-of-Test lets you require verified evidence that a hunter really exercised your dApp before a payout can happen. It is enforced on-chain: `payout_participant` fails with **Proof required** until a valid proof exists.
+
+## How it works
+
+1. You set a **test requirement** on the mission (`set_test_requirement`), pointing it at the `quid-proof-registry` contract.
+2. Registered **verifiers** check a hunter's evidence (for example, a transaction the hunter made against your contract) and record a signed proof.
+3. At payout, `quid-store` asks the registry `has_valid_proof(mission_id, hunter)`. No valid proof means no payout.
+
+## Verifiers and thresholds
+
+The registry admin registers verifier addresses. You can raise the bar for a mission with `set_mission_threshold`: the number of distinct verifiers that must sign before a proof counts. A threshold of 1 is the default.
+
+A signed proof carries:
+
+| Field | Meaning |
+|-------|---------|
+| hunter | The wallet that did the test |
+| mission | The on-chain mission id |
+| tx hash | The transaction that proves the action |
+| data CID | Extra evidence on IPFS (logs, screenshots) |
+| verifier | Who vouches for it |
+| expiry | When the signature stops being accepted |
+
+## When to use it
+
+Use Proof-of-Test when a report only has value if the hunter actually transacted: swap flows, deposits, mints, governance votes. For pure UX reviews it adds friction without much benefit.
+
+## What hunters see
+
+The mission page states that a proof is required. Hunters can still submit a report; you simply cannot pay it until the proof is recorded. See the hunter side in [Proofs](/docs/proofs).

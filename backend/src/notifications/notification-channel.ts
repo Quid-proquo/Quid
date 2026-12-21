@@ -19,7 +19,7 @@ export interface NotificationEnvelope {
   notificationId: string;
   recipientAddress: string;
   recipientEmail: string | null;
-  type: 'SUBMISSION_PAID' | 'SUBMISSION_REJECTED';
+  type: 'SUBMISSION_PAID' | 'SUBMISSION_REJECTED' | 'MISSION_DEADLINE_REMINDER';
   subject: string;
   body: string;
   missionId: string | null;

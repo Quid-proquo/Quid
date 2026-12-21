@@ -16,7 +16,7 @@ export function Skeleton({ className, ...props }: SkeletonProps) {
 }
 
 export type SkeletonListVariant =
-  | "quest"
+  | "mission"
   | "submission"
   | "card"
   | "row"
@@ -27,7 +27,7 @@ export interface SkeletonListProps extends React.HTMLAttributes<HTMLDivElement> 
   variant?: SkeletonListVariant;
 }
 
-function QuestRowSkeleton() {
+function MissionRowSkeleton() {
   return (
     <div className="grid gap-4 p-4 border border-white/5 bg-card/20 sm:grid-cols-[80px_1fr_auto] sm:items-center">
       <Skeleton className="size-16 sm:size-20" />
@@ -131,8 +131,8 @@ export function SkeletonList({
 
   const renderItem = (key: number) => {
     switch (variant) {
-      case "quest":
-        return <QuestRowSkeleton key={key} />;
+      case "mission":
+        return <MissionRowSkeleton key={key} />;
       case "submission":
         return <SubmissionCardSkeleton key={key} />;
       case "card":
@@ -146,7 +146,7 @@ export function SkeletonList({
   };
 
   const containerClasses = {
-    quest: "space-y-4",
+    mission: "space-y-4",
     submission: "space-y-4",
     card: "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6",
     table: "divide-y divide-white/5",

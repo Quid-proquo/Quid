@@ -20,7 +20,9 @@ export class AnchorDiscoveryService {
   }
 
   async list(filter: { country?: string; asset?: string }): Promise<Record<string, unknown>[]> {
-    const anchors = (await (this.prisma as any).anchor.findMany({ where: { healthy: true } })) as Record<string, unknown>[];
+    const anchors = (await (this.prisma as any).anchor.findMany({
+      where: { healthy: true, enabled: true },
+    })) as Record<string, unknown>[];
     return anchors.filter((a) => {
       const countries = a.countries;
       const countryOk = !filter.country || (Array.isArray(countries) && countries.includes(filter.country));

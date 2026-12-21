@@ -1,0 +1,41 @@
+# API
+
+The Quid API is a REST API served under `/api`. Responses are JSON.
+
+## Authentication
+
+Quid uses [SEP-10](https://developers.stellar.org/docs/build/apps/wallet/sep10) wallet authentication:
+
+1. `GET /auth/challenge?address=<G...>` returns a challenge transaction.
+2. Sign it with the wallet (Freighter does this in the browser).
+3. `POST /auth/verify` with `{ "signedXdr": "..." }` returns `{ "access_token": "..." }`.
+
+Send `Authorization: Bearer <access_token>` on authenticated routes. A `401` means the token expired: sign in again.
+
+## Missions
+
+| Method | Route | Auth | Purpose |
+|--------|-------|------|---------|
+| `GET` | `/missions` | public | List missions (`status`, `sort`, `limit`) |
+| `GET` | `/missions/:id` | public | One mission |
+| `GET` | `/missions/me` | creator | Your missions |
+| `GET` | `/missions/:id/submissions` | owner | Submissions to your mission |
+| `POST` | `/missions/drafts` | creator | Save a draft |
+| `POST` | `/missions/:missionId/submissions/:id/approve` | owner | Approve |
+| `POST` | `/missions/:missionId/submissions/:id/reject` | owner | Reject with a reason |
+
+## Hunters
+
+| Method | Route | Purpose |
+|--------|-------|---------|
+| `GET` | `/hunter/my-submissions` | Your submissions and their status |
+| `GET` | `/hunter/claimables` | Approved rewards you can claim |
+| `POST` | `/hunter/claimables/:submissionId/claim` | Claim one |
+
+## Errors
+
+Errors carry a stable `code` (for example `NOT_FOUND`, `VALIDATION_FAILED`, `UNAUTHORIZED`) and a request id. Match on the code, not on the message text, which may change.
+
+## OpenAPI
+
+Outside production, the API serves an OpenAPI document at `/api/docs.json`.

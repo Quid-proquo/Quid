@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { fetchPublicMissions, isIndexableMission } from "@/lib/missions-api";
 import { getAbsoluteUrl } from "@/lib/site-url";
+import { DOCS_PAGES } from "@/features/docs/manifest";
 
 export const revalidate = 3600;
 
@@ -9,6 +10,8 @@ const STATIC_ROUTES = [
   { path: "/leaderboard", priority: 0.8 },
   { path: "/privacy", priority: 0.4 },
   { path: "/terms", priority: 0.4 },
+  { path: "/docs", priority: 0.6 },
+  ...DOCS_PAGES.map((page) => ({ path: `/docs/${page.slug}`, priority: 0.5 })),
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {

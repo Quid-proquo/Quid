@@ -16,8 +16,8 @@ export const bigintStringSchema = z
   .string()
   .regex(/^\d+$/, "Enter a whole number.");
 
-export const questBasicsSchema = z.object({
-  questType: z.enum(["product-testing", "community-participation"]),
+export const missionBasicsSchema = z.object({
+  missionType: z.enum(["product-testing", "community-participation"]),
   title: z.string().trim().min(3, "Enter a title with at least 3 characters."),
   description: z
     .string()
@@ -28,7 +28,7 @@ export const questBasicsSchema = z.object({
   visibility: z.enum(["public", "private"]),
 });
 
-export const questRewardsSchema = z.object({
+export const missionRewardsSchema = z.object({
   rewardMethod: z.string().min(1),
   totalRewardBudget: z.number().positive(),
   numberOfWinners: z.number().int().positive(),

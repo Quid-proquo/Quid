@@ -69,6 +69,7 @@ describe('E2E Happy Path – Founder → Hunter → Payout (Issue #343)', () => 
     notifySubmissionPaid: jest.Mock;
     notifySubmissionRejected: jest.Mock;
   };
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
   let prisma: {
     mission: { findMany: jest.Mock; findUnique: jest.Mock };
     submission: {
@@ -104,6 +105,7 @@ describe('E2E Happy Path – Founder → Hunter → Payout (Issue #343)', () => 
     service = new MissionsService(
       prisma as unknown as PrismaService,
       notifications as unknown as NotificationsService,
+      audit as never,
     );
   });
 
