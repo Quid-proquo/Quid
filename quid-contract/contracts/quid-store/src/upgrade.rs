@@ -1,6 +1,6 @@
 //! Admin-gated WASM upgrade (SC-004).
 
-use soroban_sdk::{BytesN, Env, Symbol};
+use soroban_sdk::{BytesN, Env};
 
 use crate::error::QuidError;
 use crate::types::DataKey;
@@ -23,9 +23,4 @@ pub fn upgrade_to(env: &Env, new_wasm_hash: BytesN<32>) -> Result<(u32, u32), Qu
     // Instance TTL bump for the version key
     env.storage().instance().extend_ttl(100_000, 500_000);
     Ok((old, new_version))
-}
-
-/// Topics for the Upgraded event (published from lib.rs).
-pub fn upgraded_topics(env: &Env) -> (Symbol, Symbol) {
-    (Symbol::new(env, "upgraded"), Symbol::new(env, "wasm"))
 }

@@ -28,7 +28,9 @@ use types::{
     SubmissionStatus, TestRequirement,
 };
 
+#[cfg(test)]
 const INSTANCE_TTL_LEDGERS: u32 = 5184000;
+#[cfg(test)]
 const RECORD_TTL_LEDGERS: u32 = 5184000;
 
 /// `attestation_type` written on the reputation record a payout produces.
@@ -425,7 +427,6 @@ impl QuidStoreContract {
     }
 
     /// Submit Feedback
-
     /// SC-011/SC-012: require a valid proof in `registry` before payout.
     pub fn set_test_requirement(
         env: Env,
@@ -1051,7 +1052,7 @@ impl QuidStoreContract {
     }
 
     pub fn list_missions(env: Env, offset: u64, limit: u32) -> Vec<Mission> {
-        let total = Self::get_mission_count(env.clone()) as u64;
+        let total = Self::get_mission_count(env.clone());
         let mut out = Vec::new(&env);
         if offset >= total {
             return out;
@@ -1117,7 +1118,6 @@ impl QuidStoreContract {
     }
 
     /// Set the protocol treasury address. Must be called by the treasury itself.
-
     /// Admin-gated WASM upgrade (SC-004).
     pub fn upgrade(env: Env, admin: Address, new_wasm_hash: BytesN<32>) -> Result<u32, QuidError> {
         let stored = Self::require_admin(&env)?;
@@ -1387,7 +1387,7 @@ impl QuidStoreContract {
     }
 
     fn validate_mission_params(title: &String, reward_amount: i128) -> Result<(), QuidError> {
-        if title.len() == 0 || title.len() > 256 {
+        if title.is_empty() || title.len() > 256 {
             return Err(QuidError::InvalidAmount);
         }
         if reward_amount <= 0 {
