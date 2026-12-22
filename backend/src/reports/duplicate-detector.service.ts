@@ -8,15 +8,29 @@ export class DuplicateDetectorService {
   constructor(private readonly prisma: PrismaService) {}
 
   async detectForSubmission(submissionId: string): Promise<void> {
-    const sub = await (this.prisma as any).submission.findUnique({ where: { id: submissionId } });
+    const sub = await (this.prisma as any).submission.findUnique({
+      where: { id: submissionId },
+    });
     if (!sub) return;
-    const others = await (this.prisma as any).submission.findMany({ where: { missionId: sub.missionId, id: { not: submissionId } } });
+    const others = await (this.prisma as any).submission.findMany({
+      where: { missionId: sub.missionId, id: { not: submissionId } },
+    });
     for (const other of others) {
-      const textScore = this.textSimilarity(sub.textPayload ?? sub.ipfsCid ?? '', other.textPayload ?? other.ipfsCid ?? '');
+      const textScore = this.textSimilarity(
+        sub.textPayload ?? sub.ipfsCid ?? '',
+        other.textPayload ?? other.ipfsCid ?? '',
+      );
       if (textScore >= 0.8) {
-        await (this.prisma as any).duplicateCandidate.create({
-          data: { submissionId: sub.id, candidateOfId: other.id, score: textScore, kind: 'text' },
-        }).catch(() => undefined);
+        await (this.prisma as any).duplicateCandidate
+          .create({
+            data: {
+              submissionId: sub.id,
+              candidateOfId: other.id,
+              score: textScore,
+              kind: 'text',
+            },
+          })
+          .catch(() => undefined);
       }
     }
   }
@@ -38,7 +52,10 @@ export class DuplicateDetectorService {
 
   shingles(text: string, k = 3): Set<string> {
     const s = new Set<string>();
-    if (text.length <= k) { if (text) s.add(text); return s; }
+    if (text.length <= k) {
+      if (text) s.add(text);
+      return s;
+    }
     for (let i = 0; i <= text.length - k; i += 1) s.add(text.slice(i, i + k));
     return s;
   }
@@ -57,7 +74,10 @@ export class DuplicateDetectorService {
     let dist = 0;
     for (let i = 0; i < len; i += 1) {
       let x = (ba[i] ?? 0) ^ (bb[i] ?? 0);
-      while (x) { dist += x & 1; x >>= 1; }
+      while (x) {
+        dist += x & 1;
+        x >>= 1;
+      }
     }
     return dist;
   }
