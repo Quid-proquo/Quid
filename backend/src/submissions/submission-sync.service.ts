@@ -102,7 +102,9 @@ export class SubmissionSyncService {
           chainConfirmed: false,
         },
       });
-      await this.duplicateDetector?.detectForSubmission(created.id).catch(() => undefined);
+      await this.duplicateDetector
+        ?.detectForSubmission(created.id)
+        .catch(() => undefined);
       return created;
     } catch (err) {
       if (!isUniqueViolation(err)) throw err;
@@ -139,7 +141,9 @@ export class SubmissionSyncService {
             chainConfirmed: true,
           },
         });
-        await this.duplicateDetector?.detectForSubmission(created.id).catch(() => undefined);
+        await this.duplicateDetector
+          ?.detectForSubmission(created.id)
+          .catch(() => undefined);
         return created;
       } catch (err) {
         if (!isUniqueViolation(err)) throw err;

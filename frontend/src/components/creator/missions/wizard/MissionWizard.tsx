@@ -9,15 +9,24 @@ import ParticipantPreviewModal from "./ParticipantPreviewModal";
 import BasicsStep, { isBasicsStepValid } from "./steps/BasicsStep";
 import EligibilityStep, { isEligibilityStepValid } from "./steps/EligibilityStep";
 import TasksStep, { isTasksStepValid } from "./steps/TasksStep";
+import ProofStep, { isProofStepValid } from "./steps/ProofStep";
 import RewardsStep, { isRewardsStepValid } from "./steps/RewardsStep";
 import ScheduleStep, { isScheduleStepValid } from "./steps/ScheduleStep";
 import ReviewStep from "./steps/ReviewStep";
-import { WIZARD_STEPS, createDefaultWizardData, type MissionWizardData } from "./types";
+import {
+  WIZARD_STEPS,
+  createDefaultWizardData,
+  type MissionWizardData,
+} from "./types";
 import { FormErrorSummary } from "@/components/ui/form";
 import { toast } from "@/context/ToastContext";
 import { creatorApiFetch } from "@/lib/creator-api";
 import { useWallet } from "@/context/WalletProvider";
-import { createMission } from "@/lib/soroban/quid-store";
+import { createMission, setMissionRequirement } from "@/lib/soroban/quid-store";
+import {
+  getMissionNetwork,
+  isContractStrKey,
+} from "@/lib/soroban/contract-inspect";
 import { uploadMissionMetadataToIpfs } from "@/lib/upload-api";
 import { invalidateMission, useQueryClient } from "@/lib/query/missions";
 
@@ -49,7 +58,13 @@ export default function MissionWizard({
 }: {
   onPublish: (mission: PublishedMission) => void;
 }) {
-  const [data, setDataState] = useState<MissionWizardData>(() => createDefaultWizardData());
+  const missionNetwork = getMissionNetwork();
+  const proofRegistryId =
+    process.env.NEXT_PUBLIC_QUID_PROOF_REGISTRY_ID?.trim() ?? "";
+  const proofRegistryConfigured = isContractStrKey(proofRegistryId);
+  const [data, setDataState] = useState<MissionWizardData>(() =>
+    createDefaultWizardData(missionNetwork),
+  );
   const [currentIndex, setCurrentIndex] = useState(0);
   const [maxReachedIndex, setMaxReachedIndex] = useState(0);
   const [showPreview, setShowPreview] = useState(false);
@@ -74,6 +89,7 @@ export default function MissionWizard({
     isBasicsStepValid(data.basics),
     isEligibilityStepValid(),
     isTasksStepValid(data.tasks),
+    isProofStepValid(data.proof, proofRegistryConfigured),
     isRewardsStepValid(data.rewards, availableWalletBalance),
     isScheduleStepValid(data.schedule),
     true,
@@ -159,6 +175,18 @@ export default function MissionWizard({
       );
       return;
     }
+    if (!isProofStepValid(data.proof, proofRegistryConfigured)) {
+      toast.error(
+        data.proof.required && !proofRegistryConfigured
+          ? "Configure a valid proof registry contract before publishing this verified mission."
+          : "Complete the Proof-of-Test requirement before publishing.",
+      );
+      return;
+    }
+    if (data.proof.required && data.proof.network !== missionNetwork) {
+      toast.error(`Choose ${missionNetwork} to match this mission.`);
+      return;
+    }
     if (
       data.schedule.publishOption === "scheduled" &&
       new Date(data.schedule.startDateTime).getTime() > Date.now()
@@ -189,6 +217,14 @@ export default function MissionWizard({
         title: data.basics.title.trim(),
         description: data.basics.description.trim(),
         mission: data,
+        testPlan: data.proof.required
+          ? {
+              network: data.proof.network,
+              targetContract: data.proof.targetContract.trim(),
+              functions: data.proof.functions,
+              minimumCallCount: data.proof.minimumCallCount,
+            }
+          : null,
       };
       const descriptionCid = await uploadMissionMetadataToIpfs(
         metadata,
@@ -207,6 +243,23 @@ export default function MissionWizard({
         maxParticipants: data.rewards.numberOfWinners,
         expiresAt,
       });
+
+      if (data.proof.required) {
+        try {
+          await setMissionRequirement({
+            missionId: chainMission.missionId,
+            ownerAddress: publicKey,
+          });
+        } catch (error) {
+          const detail =
+            error instanceof Error
+              ? error.message
+              : "The proof registry transaction failed.";
+          throw new Error(
+            `Mission #${chainMission.missionId} was created, but its Proof-of-Test requirement was not set: ${detail}`,
+          );
+        }
+      }
 
       let missionRecordId: string | null = null;
       let warning: string | undefined;
@@ -308,7 +361,10 @@ export default function MissionWizard({
           <BasicsStep
             data={data.basics}
             onChange={(patch) =>
-              setData((prev) => ({ ...prev, basics: { ...prev.basics, ...patch } }))
+              setData((prev) => ({
+                ...prev,
+                basics: { ...prev.basics, ...patch },
+              }))
             }
           />
         ) : null}
@@ -330,23 +386,41 @@ export default function MissionWizard({
           />
         ) : null}
         {currentIndex === 3 ? (
-          <RewardsStep
-            data={data.rewards}
-            availableWalletBalance={availableWalletBalance}
+          <ProofStep
+            data={data.proof}
+            registryConfigured={proofRegistryConfigured}
             onChange={(patch) =>
-              setData((prev) => ({ ...prev, rewards: { ...prev.rewards, ...patch } }))
+              setData((prev) => ({
+                ...prev,
+                proof: { ...prev.proof, ...patch },
+              }))
             }
           />
         ) : null}
         {currentIndex === 4 ? (
-          <ScheduleStep
-            data={data.schedule}
+          <RewardsStep
+            data={data.rewards}
+            availableWalletBalance={availableWalletBalance}
             onChange={(patch) =>
-              setData((prev) => ({ ...prev, schedule: { ...prev.schedule, ...patch } }))
+              setData((prev) => ({
+                ...prev,
+                rewards: { ...prev.rewards, ...patch },
+              }))
             }
           />
         ) : null}
-        {currentIndex === 5 ? <ReviewStep data={data} /> : null}
+        {currentIndex === 5 ? (
+          <ScheduleStep
+            data={data.schedule}
+            onChange={(patch) =>
+              setData((prev) => ({
+                ...prev,
+                schedule: { ...prev.schedule, ...patch },
+              }))
+            }
+          />
+        ) : null}
+        {currentIndex === 6 ? <ReviewStep data={data} /> : null}
       </div>
 
       <WizardFooter

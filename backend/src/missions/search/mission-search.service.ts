@@ -82,38 +82,12 @@ export class MissionSearchService {
 
     const sort =
       dto.sort ??
-      (q ? MissionSearchSort.RELEVANCE : MissionSearchSort.NEWEST);
-    const usesRank = sort === MissionSearchSort.RELEVANCE && Boolean(tsq);
-    const usesReward = sort === MissionSearchSort.REWARD;
-    const direction =
-      sort === MissionSearchSort.OLDEST ? Prisma.raw('ASC') : Prisma.raw('DESC');
-    const sortExpression = usesRank
-      ? Prisma.sql`ts_rank_cd(${DOC}, ${tsq})`
-      : usesReward
-        ? Prisma.sql`"reward_amount"::numeric`
-        : Prisma.sql`"created_at"`;
-
-    if (after) {
-      let cursorValue: Prisma.Sql;
-      if (usesRank || usesReward) {
-        if (!Number.isFinite(Number(after.sortKey))) {
-          throw new BadRequestException('Invalid pagination cursor');
-        }
-        cursorValue = Prisma.sql`${after.sortKey}::numeric`;
-      } else {
-        const date = new Date(after.sortKey);
-        if (Number.isNaN(date.getTime())) {
-          throw new BadRequestException('Invalid pagination cursor');
-        }
-        cursorValue = Prisma.sql`${date}`;
-      }
-
-      const comparison = sort === MissionSearchSort.OLDEST
-        ? Prisma.raw('>')
-        : Prisma.raw('<');
-      where.push(
-        Prisma.sql`(${sortExpression} ${comparison} ${cursorValue} OR (${sortExpression} = ${cursorValue} AND "id" ${comparison} ${after.id}))`,
-      );
+      (tsq ? MissionSearchSort.RELEVANCE : MissionSearchSort.NEWEST);
+    let order = Prisma.sql`"created_at" DESC`;
+    if (sort === MissionSearchSort.REWARD) {
+      order = Prisma.sql`"reward_amount"::numeric DESC`;
+    } else if (sort === MissionSearchSort.RELEVANCE && tsq) {
+      order = Prisma.sql`ts_rank_cd(${DOC}, ${tsq}) DESC, "created_at" DESC`;
     }
 
     const whereSql = where.length

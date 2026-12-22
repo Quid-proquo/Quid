@@ -92,7 +92,10 @@ export class ImageProcessor {
     return { body, mimeType: 'image/gif' };
   }
 
-  private async readMetadata(body: Buffer, mimeType: string): Promise<Metadata> {
+  private async readMetadata(
+    body: Buffer,
+    mimeType: string,
+  ): Promise<Metadata> {
     try {
       return await sharp(body, { limitInputPixels: false }).metadata();
     } catch {
@@ -114,7 +117,7 @@ export class ImageProcessor {
   private hasExif(metadata: Metadata): boolean {
     return Boolean(
       (metadata.exif && metadata.exif.byteLength > 0) ||
-        (metadata.orientation !== undefined && metadata.orientation > 1),
+      (metadata.orientation !== undefined && metadata.orientation > 1),
     );
   }
 

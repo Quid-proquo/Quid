@@ -14,16 +14,21 @@ export const FREIGHTER_WALLET = {
   icon: 'https://stellar.creit.tech/wallet-icons/freighter.png',
 } as const;
 
-export const NETWORK_PASSPHRASE = Networks.TESTNET;
+const configuredNetwork = process.env.NEXT_PUBLIC_STELLAR_NETWORK;
+
+export const NETWORK_PASSPHRASE =
+  configuredNetwork === Networks.PUBLIC ? Networks.PUBLIC : Networks.TESTNET;
 
 /**
  * The network Quid expects the wallet to be on. Overridable so the same guard
  * works against a localnet/sandbox Soroban instance during development.
  */
 export function getExpectedNetwork(): Networks {
-  const configured = process.env.NEXT_PUBLIC_STELLAR_NETWORK;
-  if (configured === Networks.PUBLIC || configured === Networks.TESTNET) {
-    return configured;
+  if (
+    configuredNetwork === Networks.PUBLIC ||
+    configuredNetwork === Networks.TESTNET
+  ) {
+    return configuredNetwork;
   }
   return NETWORK_PASSPHRASE;
 }

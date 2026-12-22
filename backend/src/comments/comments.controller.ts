@@ -59,6 +59,11 @@ export class CommentsController {
     @Body() dto: UpdateCommentDto,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.comments.edit(submissionId, commentId, req.user.address, dto.body);
+    return this.comments.edit(
+      submissionId,
+      commentId,
+      req.user.address,
+      dto.body,
+    );
   }
 }

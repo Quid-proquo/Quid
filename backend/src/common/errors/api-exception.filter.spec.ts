@@ -27,9 +27,16 @@ function run(exception: unknown) {
 
 describe('ApiExceptionFilter', () => {
   it('maps a Prisma unique violation to 409 without SQL text', () => {
-    const out = run({ code: 'P2002', message: 'Unique constraint on INSERT INTO' });
+    const out = run({
+      code: 'P2002',
+      message: 'Unique constraint on INSERT INTO',
+    });
     expect(out.status).toBe(409);
-    expect(out.body.error).toEqual({ code: 'CONFLICT', message: 'Resource already exists', requestId: 'rid' });
+    expect(out.body.error).toEqual({
+      code: 'CONFLICT',
+      message: 'Resource already exists',
+      requestId: 'rid',
+    });
   });
 
   it('keeps HttpException status and hides internals on 500', () => {

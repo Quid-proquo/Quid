@@ -1,11 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
+import { Subject } from 'rxjs';
 
 import { PrismaService } from '../prisma/prisma.service';
 import {
   NotificationChannel,
   NotificationEnvelope,
+  NotificationType,
 } from './notification-channel';
 import { InAppChannel } from './in-app.channel';
 import { WebhookChannel } from './webhook.channel';
@@ -15,8 +17,7 @@ import {
   type CursorPageQueryDto,
 } from '../common/pagination/pagination';
 
-export type NotificationType =
-  'SUBMISSION_PAID' | 'SUBMISSION_REJECTED' | 'MISSION_DEADLINE_REMINDER';
+export type { NotificationType };
 
 interface SubmissionAlertRow {
   submissionId: string;
@@ -31,6 +32,9 @@ interface SubmissionAlertRow {
 
 const MAX_DISPATCH_ATTEMPTS = 5;
 
+/** Per-user RxJS subjects used by the SSE stream service. */
+const userSubjects = new Map<string, Subject<NotificationEnvelope>>();
+
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
@@ -44,6 +48,28 @@ export class NotificationsService {
   ) {
     this.channels = [inAppChannel, webhookChannel];
   }
+
+  // ─── Subject helpers for BE-084 SSE ───────────────────────────────────────
+
+  /** Returns (creating if needed) the stream subject for a user. */
+  getOrCreateSubject(address: string): Subject<NotificationEnvelope> {
+    let subject = userSubjects.get(address);
+    if (!subject) {
+      subject = new Subject<NotificationEnvelope>();
+      userSubjects.set(address, subject);
+    }
+    return subject;
+  }
+
+  /** Publish an envelope onto the in-memory pub/sub bus. */
+  publishToStream(envelope: NotificationEnvelope): void {
+    const subject = userSubjects.get(envelope.recipientAddress);
+    if (subject) {
+      subject.next(envelope);
+    }
+  }
+
+  // ─── Existing alert helpers ────────────────────────────────────────────────
 
   /**
    * Issue #314: queue a "you were paid" alert for a hunter.
@@ -122,40 +148,211 @@ export class NotificationsService {
     }
   }
 
-  async listForRecipient(
-    recipientAddress: string,
-    query: CursorPageQueryDto,
-  ) {
-    const where = { recipientAddress };
-    const [page, totalCount] = await Promise.all([
-      paginate(
-        query,
-        (notification) => notification.createdAt.toISOString(),
-        ({ take, after }) => {
-          const cursorFilter = createdAtCursorFilter(after, 'desc');
-          return this.prisma.notification.findMany({
-            where: {
-              ...where,
-              ...(cursorFilter ? { AND: [cursorFilter] } : {}),
-            },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            take,
-            select: {
-              id: true,
-              type: true,
-              subject: true,
-              body: true,
-              createdAt: true,
-              missionId: true,
-            },
-          });
-        },
-      ),
-      this.prisma.notification.count({ where }),
-    ]);
+  // ─── BE-083: lifecycle notification helpers ────────────────────────────────
 
-    return { ...page, totalCount };
+  /**
+   * BE-083: queue a "new report received" alert for a mission creator.
+   * Uses an idempotency key so a replay of the same submission does not
+   * create a duplicate notification.
+   */
+  async notifySubmissionReceived(
+    missionId: string,
+    hunterAddress: string,
+    creatorAddress: string,
+    missionTitle: string,
+    idempotencyKey?: string,
+  ): Promise<string | null> {
+    return this.queueGenericAlert({
+      recipientAddress: creatorAddress,
+      type: 'SUBMISSION_RECEIVED',
+      subject: `New report: ${missionTitle}`,
+      body: `A new report has been submitted to your mission "${missionTitle}" by ${hunterAddress}.`,
+      missionId,
+      payload: {
+        missionId,
+        hunterAddress,
+        missionTitle,
+        creatorAddress,
+        type: 'SUBMISSION_RECEIVED',
+      },
+      idempotencyKey,
+    });
   }
+
+  /** BE-083: queue a "proof verified" alert for the hunter. */
+  async notifyProofVerified(
+    missionId: string,
+    hunterAddress: string,
+    missionTitle: string,
+    idempotencyKey?: string,
+  ): Promise<string | null> {
+    return this.queueGenericAlert({
+      recipientAddress: hunterAddress,
+      type: 'PROOF_VERIFIED',
+      subject: `Proof verified: ${missionTitle}`,
+      body: `Your proof of work for "${missionTitle}" has been verified.`,
+      missionId,
+      payload: {
+        missionId,
+        hunterAddress,
+        missionTitle,
+        type: 'PROOF_VERIFIED',
+      },
+      idempotencyKey,
+    });
+  }
+
+  /** BE-083: queue a "proof rejected" alert for the hunter. */
+  async notifyProofRejected(
+    missionId: string,
+    hunterAddress: string,
+    missionTitle: string,
+    verdict: string | null,
+    idempotencyKey?: string,
+  ): Promise<string | null> {
+    const reason = verdict ? ` Reason: ${verdict}` : '';
+    return this.queueGenericAlert({
+      recipientAddress: hunterAddress,
+      type: 'PROOF_REJECTED',
+      subject: `Proof rejected: ${missionTitle}`,
+      body: `Your proof of work for "${missionTitle}" was rejected.${reason}`,
+      missionId,
+      payload: {
+        missionId,
+        hunterAddress,
+        missionTitle,
+        verdict,
+        type: 'PROOF_REJECTED',
+      },
+      idempotencyKey,
+    });
+  }
+
+  /** BE-083: queue a "dispute opened" alert. */
+  async notifyDisputeOpened(
+    missionId: string,
+    submissionId: string,
+    recipientAddress: string,
+    missionTitle: string,
+    idempotencyKey?: string,
+  ): Promise<string | null> {
+    return this.queueGenericAlert({
+      recipientAddress,
+      type: 'DISPUTE_OPENED',
+      subject: `Dispute opened: ${missionTitle}`,
+      body: `A dispute has been opened for a submission on mission "${missionTitle}".`,
+      missionId,
+      submissionId,
+      payload: {
+        missionId,
+        submissionId,
+        recipientAddress,
+        missionTitle,
+        type: 'DISPUTE_OPENED',
+      },
+      idempotencyKey,
+    });
+  }
+
+  /** BE-083: queue a "dispute resolved" alert. */
+  async notifyDisputeResolved(
+    missionId: string,
+    submissionId: string,
+    recipientAddress: string,
+    missionTitle: string,
+    resolution: string | null,
+    idempotencyKey?: string,
+  ): Promise<string | null> {
+    const resolutionNote = resolution ? ` Resolution: ${resolution}` : '';
+    return this.queueGenericAlert({
+      recipientAddress,
+      type: 'DISPUTE_RESOLVED',
+      subject: `Dispute resolved: ${missionTitle}`,
+      body: `The dispute for a submission on mission "${missionTitle}" has been resolved.${resolutionNote}`,
+      missionId,
+      submissionId,
+      payload: {
+        missionId,
+        submissionId,
+        recipientAddress,
+        missionTitle,
+        resolution,
+        type: 'DISPUTE_RESOLVED',
+      },
+      idempotencyKey,
+    });
+  }
+
+  /** BE-083: queue a "mission expiring soon" alert for a hunter or creator. */
+  async notifyMissionExpiring(
+    missionId: string,
+    recipientAddress: string,
+    missionTitle: string,
+    expiresAt: Date,
+    idempotencyKey?: string,
+  ): Promise<string | null> {
+    return this.queueGenericAlert({
+      recipientAddress,
+      type: 'MISSION_EXPIRING',
+      subject: `Mission expiring soon: ${missionTitle}`,
+      body: `The mission "${missionTitle}" expires at ${expiresAt.toISOString()}.`,
+      missionId,
+      payload: {
+        missionId,
+        recipientAddress,
+        missionTitle,
+        expiresAt: expiresAt.toISOString(),
+        type: 'MISSION_EXPIRING',
+      },
+      idempotencyKey,
+    });
+  }
+
+  /** BE-083: queue a "tip received" alert for the hunter. */
+  async notifyTipReceived(
+    recipientAddress: string,
+    missionTitle: string,
+    amount: string,
+    token: string,
+    idempotencyKey?: string,
+  ): Promise<string | null> {
+    return this.queueGenericAlert({
+      recipientAddress,
+      type: 'TIP_RECEIVED',
+      subject: `Tip received: ${missionTitle}`,
+      body: `You received a tip of ${amount} ${token} for your work on "${missionTitle}".`,
+      payload: {
+        recipientAddress,
+        missionTitle,
+        amount,
+        token,
+        type: 'TIP_RECEIVED',
+      },
+      idempotencyKey,
+    });
+  }
+
+  /** BE-083: queue a "badge earned" alert for the hunter. */
+  async notifyBadgeEarned(
+    recipientAddress: string,
+    badgeName: string,
+    idempotencyKey?: string,
+  ): Promise<string | null> {
+    return this.queueGenericAlert({
+      recipientAddress,
+      type: 'BADGE_EARNED',
+      subject: `Badge earned: ${badgeName}`,
+      body: `Congratulations! You have earned the "${badgeName}" badge.`,
+      payload: {
+        recipientAddress,
+        badgeName,
+        type: 'BADGE_EARNED',
+      },
+      idempotencyKey,
+    });
+  }
+
+  // ─── Dispatch ─────────────────────────────────────────────────────────────
 
   /**
    * Issue #314 acceptance criterion "failures do not crash indexer": every
@@ -199,7 +396,10 @@ export class NotificationsService {
       }
 
       try {
-        await channel.deliver(this.toEnvelope(delivery.notification));
+        const envelope = this.toEnvelope(delivery.notification);
+        await channel.deliver(envelope);
+        // Publish to SSE stream after successful delivery
+        this.publishToStream(envelope);
         await this.prisma.notificationDelivery.update({
           where: { id: delivery.id },
           data: {
@@ -237,6 +437,8 @@ export class NotificationsService {
       );
     }
   }
+
+  // ─── Private helpers ───────────────────────────────────────────────────────
 
   private async queueAlert(
     missionId: string,
@@ -317,6 +519,69 @@ export class NotificationsService {
     }
   }
 
+  private async queueGenericAlert(input: {
+    recipientAddress: string;
+    type: NotificationType;
+    subject: string;
+    body: string;
+    missionId?: string;
+    submissionId?: string;
+    payload: Prisma.InputJsonValue;
+    idempotencyKey?: string;
+  }): Promise<string | null> {
+    try {
+      // Idempotency: skip if a notification with this key already exists.
+      if (input.idempotencyKey) {
+        const existing = await this.prisma.notification.findUnique({
+          where: { idempotencyKey: input.idempotencyKey },
+          select: { id: true },
+        });
+        if (existing) {
+          this.logger.debug(
+            `Skipping duplicate ${input.type} alert for ${input.recipientAddress} (idempotency key ${input.idempotencyKey})`,
+          );
+          return existing.id;
+        }
+      }
+
+      const notification = await this.prisma.notification.create({
+        data: {
+          recipientAddress: input.recipientAddress,
+          type: input.type,
+          subject: input.subject,
+          body: input.body,
+          missionId: input.missionId,
+          submissionId: input.submissionId,
+          payload: input.payload,
+          ...(input.idempotencyKey
+            ? { idempotencyKey: input.idempotencyKey }
+            : {}),
+        },
+        select: { id: true },
+      });
+
+      await this.prisma.notificationDelivery.createMany({
+        data: this.channels
+          .filter((channel) => channel.isEnabled())
+          .map((channel) => ({
+            notificationId: notification.id,
+            channel: channel.name,
+          })),
+      });
+
+      this.logger.log(
+        `Queued ${input.type} alert ${notification.id} for ${input.recipientAddress}`,
+      );
+
+      return notification.id;
+    } catch (error) {
+      this.logger.error(
+        `Failed to queue ${input.type} alert for ${input.recipientAddress}: ${this.describe(error)}`,
+      );
+      return null;
+    }
+  }
+
   private renderAlert(
     type: NotificationType,
     row: SubmissionAlertRow,
@@ -355,7 +620,7 @@ export class NotificationsService {
     };
   }
 
-  private toEnvelope(notification: {
+  toEnvelope(notification: {
     id: string;
     recipientAddress: string;
     type: string;

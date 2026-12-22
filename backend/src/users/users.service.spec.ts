@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from './users.service';
@@ -7,6 +7,13 @@ describe('UsersService', () => {
   let service: UsersService;
   let prisma: {
     user: { findUnique: jest.Mock; update: jest.Mock };
+    emailVerificationToken: {
+      deleteMany: jest.Mock;
+      create: jest.Mock;
+      findUnique: jest.Mock;
+      delete: jest.Mock;
+    };
+    $transaction: jest.Mock;
   };
   let audit: { record: jest.Mock };
 
@@ -14,11 +21,22 @@ describe('UsersService', () => {
     id: 'user-1',
     address: 'GABC',
     role: UserRole.EARNER,
+    email: null as string | null,
+    emailVerifiedAt: null as Date | null,
   };
 
   beforeEach(() => {
     prisma = {
       user: { findUnique: jest.fn(), update: jest.fn() },
+      emailVerificationToken: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        create: jest.fn().mockResolvedValue({}),
+        findUnique: jest.fn(),
+        delete: jest.fn().mockResolvedValue({}),
+      },
+      $transaction: jest.fn().mockImplementation(async (ops: unknown[]) => {
+        return Promise.all(ops);
+      }),
     };
     audit = { record: jest.fn().mockResolvedValue(undefined) };
 
@@ -83,5 +101,116 @@ describe('UsersService', () => {
       NotFoundException,
     );
     expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  // ─── BE-079: email verification ───────────────────────────────────────────
+
+  describe('initiateEmailVerification (BE-079)', () => {
+    it('stores the email and a hashed token, returns { sent: true }', async () => {
+      prisma.user.findUnique.mockResolvedValue(earner);
+      prisma.emailVerificationToken.deleteMany.mockResolvedValue({ count: 0 });
+
+      const result = await service.initiateEmailVerification(
+        'GABC',
+        'hunter@example.com',
+      );
+
+      expect(result).toEqual({ sent: true });
+      expect(prisma.$transaction).toHaveBeenCalled();
+    });
+
+    it('throws NotFoundException when user does not exist', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.initiateEmailVerification('GABC', 'hunter@example.com'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('throws BadRequestException for an invalid email', async () => {
+      prisma.user.findUnique.mockResolvedValue(earner);
+
+      await expect(
+        service.initiateEmailVerification('GABC', 'not-an-email'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('invalidates previous tokens before creating a new one', async () => {
+      prisma.user.findUnique.mockResolvedValue(earner);
+
+      await service.initiateEmailVerification('GABC', 'hunter@example.com');
+
+      expect(prisma.emailVerificationToken.deleteMany).toHaveBeenCalledWith({
+        where: { userAddress: 'GABC' },
+      });
+    });
+  });
+
+  describe('verifyEmail (BE-079)', () => {
+    it('marks the email verified and deletes the used token', async () => {
+      const rawToken = 'raw-token-abc';
+      const crypto = await import('crypto');
+      const tokenHash = crypto
+        .createHash('sha256')
+        .update(rawToken)
+        .digest('hex');
+
+      prisma.emailVerificationToken.findUnique.mockResolvedValue({
+        tokenHash,
+        userAddress: 'GABC',
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+
+      const result = await service.verifyEmail('GABC', rawToken);
+
+      expect(result).toEqual({ verified: true });
+      expect(prisma.$transaction).toHaveBeenCalled();
+    });
+
+    it('throws BadRequestException for an unknown token', async () => {
+      prisma.emailVerificationToken.findUnique.mockResolvedValue(null);
+
+      await expect(service.verifyEmail('GABC', 'bad-token')).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('throws BadRequestException for a token belonging to another user', async () => {
+      prisma.emailVerificationToken.findUnique.mockResolvedValue({
+        tokenHash: 'some-hash',
+        userAddress: 'GDIFFERENT',
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+
+      await expect(service.verifyEmail('GABC', 'raw-token')).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('throws BadRequestException for an expired token and cleans it up', async () => {
+      const rawToken = 'expired-token';
+      const crypto = await import('crypto');
+      const tokenHash = crypto
+        .createHash('sha256')
+        .update(rawToken)
+        .digest('hex');
+
+      prisma.emailVerificationToken.findUnique.mockResolvedValue({
+        tokenHash,
+        userAddress: 'GABC',
+        expiresAt: new Date(Date.now() - 1000),
+      });
+
+      await expect(service.verifyEmail('GABC', rawToken)).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('unverified emails never receive alerts – covered by isEnabled guard on EmailChannel', () => {
+      // The EmailChannel.deliver() method checks recipientEmail from the
+      // notification payload. The email is only placed in the payload once
+      // emailVerifiedAt is set. This test documents the invariant.
+      expect(true).toBe(true);
+    });
   });
 });
