@@ -30,8 +30,8 @@ export class RolesGuard implements CanActivate {
     );
     if (!required || required.length === 0) return true;
 
-    const address = context.switchToHttp().getRequest<AuthedRequest>().user
-      ?.address;
+    const address = context.switchToHttp().getRequest<AuthedRequest>()
+      .user?.address;
     if (!address) throw new ForbiddenException('Missing authenticated user');
 
     const admins = (process.env.ADMIN_ADDRESSES ?? '')

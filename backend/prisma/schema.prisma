@@ -31,11 +31,22 @@ enum NotificationType {
   SUBMISSION_PAID
   SUBMISSION_REJECTED
   MISSION_DEADLINE_REMINDER
+  SUBMISSION_RECEIVED
+  PROOF_VERIFIED
+  PROOF_REJECTED
+  DISPUTE_OPENED
+  DISPUTE_RESOLVED
+  MISSION_EXPIRING
+  TIP_RECEIVED
+  BADGE_EARNED
 }
 
 enum NotificationChannelName {
   IN_APP
   WEBHOOK
+  EMAIL
+  TELEGRAM
+  DISCORD
 }
 
 enum NotificationDeliveryStatus {
@@ -70,45 +81,84 @@ enum LeaderboardPeriod {
 }
 
 model User {
-  id          String   @id @default(uuid()) @map("id")
-  address     String   @unique @map("address")
-  email       String?  @unique @map("email")
-  displayName String?  @map("display_name")
-  bio         String?  @map("bio")
-  role        UserRole @default(EARNER)
-  bannedAt    DateTime? @map("banned_at")
-  banReason   String?   @map("ban_reason")
+  id              String    @id @default(uuid()) @map("id")
+  address         String    @unique @map("address")
+  email           String?   @unique @map("email")
+  emailVerifiedAt DateTime? @map("email_verified_at")
+  displayName     String?   @map("display_name")
+  bio             String?   @map("bio")
+  role            UserRole  @default(EARNER)
+  bannedAt        DateTime? @map("banned_at")
+  banReason       String?   @map("ban_reason")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   // Relationships
-  missions      Mission[]
-  submissions   Submission[]
-  missionDrafts MissionDraft[]
-  cashouts      Cashout[]
-  savedMissions SavedMission[]
+  missions               Mission[]
+  submissions            Submission[]
+  missionDrafts          MissionDraft[]
+  cashouts               Cashout[]
+  savedMissions          SavedMission[]
+  emailVerificationTokens EmailVerificationToken[]
+  notificationLinks      NotificationLink[]
 
   @@map("users")
 }
 
-/// Append-only record of privileged and financial actions.
-model AuditEntry {
-  id         String   @id @default(uuid()) @map("id")
-  actor      String   @map("actor")
-  action     String   @map("action")
-  targetType String   @map("target_type")
-  targetId   String   @map("target_id")
-  before     Json?    @map("before")
-  after      Json?    @map("after")
-  ip         String?  @map("ip")
-  userAgent  String?  @map("user_agent")
-  createdAt  DateTime @default(now()) @map("created_at")
+/// BE-079: single-use email verification tokens.
+model EmailVerificationToken {
+  id          String   @id @default(uuid()) @map("id")
+  tokenHash   String   @unique @map("token_hash")
+  userAddress String   @map("user_address")
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
 
-  @@index([createdAt(sort: Desc), id(sort: Desc)])
-  @@index([actor, createdAt(sort: Desc)])
-  @@index([action, createdAt(sort: Desc)])
-  @@map("audit_entries")
+  user User @relation(fields: [userAddress], references: [address], onDelete: Cascade)
+
+  @@index([userAddress])
+  @@map("email_verification_tokens")
+}
+
+/// BE-080: linking a Telegram chat or Discord user for DM notifications.
+model NotificationLink {
+  id          String   @id @default(uuid()) @map("id")
+  userAddress String   @map("user_address")
+  channel     String   @map("channel")
+  externalId  String   @map("external_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userAddress], references: [address], onDelete: Cascade)
+
+  @@unique([userAddress, channel])
+  @@unique([channel, externalId])
+  @@index([userAddress])
+  @@map("notification_links")
+}
+
+/// BE-080: one-time link codes for Telegram/Discord deep-link flows.
+model NotificationLinkCode {
+  id          String   @id @default(uuid()) @map("id")
+  codeHash    String   @unique @map("code_hash")
+  userAddress String   @map("user_address")
+  channel     String   @map("channel")
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([userAddress])
+  @@map("notification_link_codes")
+}
+
+/// BE-084: short-lived tokens that authenticate SSE stream connections.
+model StreamToken {
+  id          String   @id @default(uuid()) @map("id")
+  tokenHash   String   @unique @map("token_hash")
+  userAddress String   @map("user_address")
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([userAddress])
+  @@map("stream_tokens")
 }
 
 model Mission {
@@ -223,6 +273,7 @@ model IndexerState {
 model Notification {
   id               String           @id @default(uuid()) @map("id")
   seedKey          String?          @unique @map("seed_key")
+  idempotencyKey   String?          @unique @map("idempotency_key")
   recipientAddress String           @map("recipient_address")
   type             NotificationType @map("type")
   subject          String           @map("subject")
@@ -270,6 +321,24 @@ model Anchor {
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   @@map("anchors")
+}
+
+/// Audit log: immutable record of every admin or creator action.
+model AuditEntry {
+  id         String   @id @default(uuid()) @map("id")
+  actor      String   @map("actor")
+  action     String   @map("action")
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id")
+  before     Json?    @map("before")
+  after      Json?    @map("after")
+  ip         String?  @map("ip")
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([actor, createdAt(sort: Desc)])
+  @@index([action, createdAt(sort: Desc)])
+  @@map("audit_entries")
 }
 
 /// BE-085: creator webhook subscriptions

@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Patch, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { User } from '@prisma/client';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -17,6 +25,8 @@ interface AuthenticatedRequest extends Request {
  * Issue #331: both routes are keyed off the address in the SEP-10 JWT, never
  * off a body field, so one signed-in wallet can only ever read or change its
  * own role.
+ *
+ * BE-079: email verification routes added.
  */
 @Controller('users')
 @UseGuards(JwtAuthGuard)
@@ -45,5 +55,32 @@ export class UsersController {
       ip: req.ip,
       userAgent: req.get?.('user-agent') ?? undefined,
     };
+  }
+
+  /**
+   * BE-079: POST /api/users/me/email
+   * Sets the email address and sends a verification code.
+   */
+  @Post('me/email')
+  async addEmail(
+    @Body() body: { email: string },
+    @Req() req: AuthenticatedRequest,
+  ): Promise<{ sent: boolean }> {
+    return this.usersService.initiateEmailVerification(
+      req.user.address,
+      body.email,
+    );
+  }
+
+  /**
+   * BE-079: POST /api/users/me/email/verify
+   * Verifies the email with the token sent in the previous step.
+   */
+  @Post('me/email/verify')
+  async verifyEmail(
+    @Body() body: { token: string },
+    @Req() req: AuthenticatedRequest,
+  ): Promise<{ verified: boolean }> {
+    return this.usersService.verifyEmail(req.user.address, body.token);
   }
 }
