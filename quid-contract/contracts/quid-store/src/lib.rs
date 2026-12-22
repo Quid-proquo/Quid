@@ -257,13 +257,25 @@ impl QuidStoreContract {
         Self::require_admin(&env)
     }
 
-    pub fn set_rate_limit(env: Env, admin: Address, config: Option<RateLimit>) -> Result<(), QuidError> {
+    pub fn set_rate_limit(
+        env: Env,
+        admin: Address,
+        config: Option<RateLimit>,
+    ) -> Result<(), QuidError> {
         let stored = Self::require_admin(&env)?;
         admin.require_auth();
-        if admin != stored { return Err(QuidError::NotAuthorized); }
+        if admin != stored {
+            return Err(QuidError::NotAuthorized);
+        }
         match config {
-            Some(limit) => env.storage().instance().set(&DataKey::SubmissionRateLimit, &limit),
-            None => env.storage().instance().remove(&DataKey::SubmissionRateLimit),
+            Some(limit) => env
+                .storage()
+                .instance()
+                .set(&DataKey::SubmissionRateLimit, &limit),
+            None => env
+                .storage()
+                .instance()
+                .remove(&DataKey::SubmissionRateLimit),
         }
         env.storage().instance().extend_ttl(5184000, 5184000);
         Ok(())
@@ -344,11 +356,18 @@ impl QuidStoreContract {
             .set(&DataKey::Mission(mission_id), &mission);
 
         let owner_count_key = DataKey::OwnerMissionCount(owner.clone());
-        let owner_count: u32 = env.storage().persistent().get(&owner_count_key).unwrap_or(0);
-        env.storage().persistent().set(&owner_count_key, &(owner_count + 1));
+        let owner_count: u32 = env
+            .storage()
+            .persistent()
+            .get(&owner_count_key)
+            .unwrap_or(0);
         env.storage()
             .persistent()
-            .set(&DataKey::OwnerMissionAt(owner.clone(), owner_count), &mission_id);
+            .set(&owner_count_key, &(owner_count + 1));
+        env.storage().persistent().set(
+            &DataKey::OwnerMissionAt(owner.clone(), owner_count),
+            &mission_id,
+        );
 
         env.storage()
             .persistent()
@@ -426,11 +445,7 @@ impl QuidStoreContract {
     }
 
     /// SC-022: configure reputation-scaled stake tiers for a mission.
-    pub fn set_stake_tiers(
-        env: Env,
-        mission_id: u64,
-        tiers: StakeTiers,
-    ) -> Result<(), QuidError> {
+    pub fn set_stake_tiers(env: Env, mission_id: u64, tiers: StakeTiers) -> Result<(), QuidError> {
         let mission = Self::get_mission(env.clone(), mission_id)?;
         mission.owner.require_auth();
         if tiers.thresholds.len() != tiers.bps.len() || tiers.thresholds.is_empty() {
@@ -519,18 +534,28 @@ impl QuidStoreContract {
             return Err(QuidError::AlreadySubmitted);
         }
 
-        if let Some(limit) = env.storage().instance().get::<DataKey, RateLimit>(&DataKey::SubmissionRateLimit) {
+        if let Some(limit) = env
+            .storage()
+            .instance()
+            .get::<DataKey, RateLimit>(&DataKey::SubmissionRateLimit)
+        {
             let window_key = DataKey::HunterWindow(hunter.clone());
             let now = env.ledger().timestamp();
-            let mut record: HunterWindowRecord = env.storage().temporary().get(&window_key).unwrap_or(HunterWindowRecord {
-                window_start: now,
-                count: 0,
-            });
+            let mut record: HunterWindowRecord = env
+                .storage()
+                .temporary()
+                .get(&window_key)
+                .unwrap_or(HunterWindowRecord {
+                    window_start: now,
+                    count: 0,
+                });
             if now.saturating_sub(record.window_start) >= limit.window_secs {
                 record.window_start = now;
                 record.count = 0;
             }
-            if record.count >= limit.max { return Err(QuidError::RateLimited); }
+            if record.count >= limit.max {
+                return Err(QuidError::RateLimited);
+            }
             record.count += 1;
             env.storage().temporary().set(&window_key, &record);
         }
@@ -678,7 +703,8 @@ impl QuidStoreContract {
             .persistent()
             .get::<DataKey, TestRequirement>(&DataKey::MissionTestRequirement(mission_id))
         {
-            let ok = ProofRegistryClient::new(&env, &req.registry).has_valid_proof(&mission_id, &hunter);
+            let ok =
+                ProofRegistryClient::new(&env, &req.registry).has_valid_proof(&mission_id, &hunter);
             if !ok {
                 return Err(QuidError::ProofMissing);
             }
@@ -811,7 +837,12 @@ impl QuidStoreContract {
             .persistent()
             .set(&DataKey::Mission(mission_id), &mission);
 
-        MissionCancelEvent { mission_id, owner: mission.owner.clone(), refund_amount }.publish(&env);
+        MissionCancelEvent {
+            mission_id,
+            owner: mission.owner.clone(),
+            refund_amount,
+        }
+        .publish(&env);
 
         Ok(())
     }
@@ -926,7 +957,12 @@ impl QuidStoreContract {
             .persistent()
             .set(&DataKey::Mission(id), &mission);
 
-        MissionPauseEvent { mission_id: id, owner: mission.owner.clone(), status: Symbol::new(&env, "paused") }.publish(&env);
+        MissionPauseEvent {
+            mission_id: id,
+            owner: mission.owner.clone(),
+            status: Symbol::new(&env, "paused"),
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -946,22 +982,28 @@ impl QuidStoreContract {
         MissionStatusChangeEvent {
             mission_id,
             actor: mission.owner.clone(),
-            previous_status: Symbol::new(&env, match previous_status {
-                MissionStatus::Open => "open",
-                MissionStatus::Started => "started",
-                MissionStatus::Paused => "paused",
-                MissionStatus::Completed => "completed",
-                MissionStatus::Cancelled => "cancelled",
-                MissionStatus::Created => "created",
-            }),
-            new_status: Symbol::new(&env, match mission.status {
-                MissionStatus::Open => "open",
-                MissionStatus::Started => "started",
-                MissionStatus::Paused => "paused",
-                MissionStatus::Completed => "completed",
-                MissionStatus::Cancelled => "cancelled",
-                MissionStatus::Created => "created",
-            }),
+            previous_status: Symbol::new(
+                &env,
+                match previous_status {
+                    MissionStatus::Open => "open",
+                    MissionStatus::Started => "started",
+                    MissionStatus::Paused => "paused",
+                    MissionStatus::Completed => "completed",
+                    MissionStatus::Cancelled => "cancelled",
+                    MissionStatus::Created => "created",
+                },
+            ),
+            new_status: Symbol::new(
+                &env,
+                match mission.status {
+                    MissionStatus::Open => "open",
+                    MissionStatus::Started => "started",
+                    MissionStatus::Paused => "paused",
+                    MissionStatus::Completed => "completed",
+                    MissionStatus::Cancelled => "cancelled",
+                    MissionStatus::Created => "created",
+                },
+            ),
         }
         .publish(&env);
 
@@ -985,7 +1027,9 @@ impl QuidStoreContract {
     /// allow-list this store with `set_locker` before pooled submissions work.
     pub fn set_staking_pool(env: Env, new_pool: Address) -> Result<(), QuidError> {
         Self::authorize_admin(&env)?;
-        env.storage().instance().set(&DataKey::StakingPool, &new_pool);
+        env.storage()
+            .instance()
+            .set(&DataKey::StakingPool, &new_pool);
         Ok(())
     }
 
@@ -1009,7 +1053,9 @@ impl QuidStoreContract {
     pub fn list_missions(env: Env, offset: u64, limit: u32) -> Vec<Mission> {
         let total = Self::get_mission_count(env.clone()) as u64;
         let mut out = Vec::new(&env);
-        if offset >= total { return out; }
+        if offset >= total {
+            return out;
+        }
         let take = limit.min(25);
         let mut i = offset;
         while i < total && out.len() < take {
@@ -1023,11 +1069,19 @@ impl QuidStoreContract {
 
     pub fn list_owner_missions(env: Env, owner: Address, offset: u32, limit: u32) -> Vec<Mission> {
         let mut out = Vec::new(&env);
-        let count: u32 = env.storage().persistent().get(&DataKey::OwnerMissionCount(owner.clone())).unwrap_or(0);
+        let count: u32 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::OwnerMissionCount(owner.clone()))
+            .unwrap_or(0);
         let take = limit.min(25);
         let mut i = offset;
         while i < count && out.len() < take {
-            if let Some(id) = env.storage().persistent().get(&DataKey::OwnerMissionAt(owner.clone(), i)) {
+            if let Some(id) = env
+                .storage()
+                .persistent()
+                .get(&DataKey::OwnerMissionAt(owner.clone(), i))
+            {
                 if let Some(mission) = env.storage().persistent().get(&DataKey::Mission(id)) {
                     out.push_back(mission);
                 }
@@ -1048,7 +1102,9 @@ impl QuidStoreContract {
     /// registry can move the slot.
     pub fn set_moderation_registry(env: Env, new_registry: Address) -> Result<(), QuidError> {
         Self::authorize_admin(&env)?;
-        env.storage().instance().set(&DataKey::ModerationRegistry, &new_registry);
+        env.storage()
+            .instance()
+            .set(&DataKey::ModerationRegistry, &new_registry);
         Ok(())
     }
 
@@ -1093,7 +1149,9 @@ impl QuidStoreContract {
 
     pub fn set_treasury(env: Env, new_treasury: Address) -> Result<(), QuidError> {
         Self::authorize_admin(&env)?;
-        env.storage().instance().set(&DataKey::Treasury, &new_treasury);
+        env.storage()
+            .instance()
+            .set(&DataKey::Treasury, &new_treasury);
         Ok(())
     }
 
@@ -1104,7 +1162,9 @@ impl QuidStoreContract {
     /// the current collector can move it.
     pub fn set_fee_collector(env: Env, new_collector: Address) -> Result<(), QuidError> {
         Self::authorize_admin(&env)?;
-        env.storage().instance().set(&DataKey::FeeCollector, &new_collector);
+        env.storage()
+            .instance()
+            .set(&DataKey::FeeCollector, &new_collector);
         Ok(())
     }
 
@@ -1116,7 +1176,9 @@ impl QuidStoreContract {
     /// that only the current registry can move it.
     pub fn set_reputation_contract(env: Env, new_reputation: Address) -> Result<(), QuidError> {
         Self::authorize_admin(&env)?;
-        env.storage().instance().set(&DataKey::ReputationContract, &new_reputation);
+        env.storage()
+            .instance()
+            .set(&DataKey::ReputationContract, &new_reputation);
         Ok(())
     }
 
@@ -1325,20 +1387,30 @@ impl QuidStoreContract {
     }
 
     fn validate_mission_params(title: &String, reward_amount: i128) -> Result<(), QuidError> {
-        if title.len() == 0 || title.len() > 256 { return Err(QuidError::InvalidAmount); }
-        if reward_amount <= 0 { return Err(QuidError::NegativeReward); }
+        if title.len() == 0 || title.len() > 256 {
+            return Err(QuidError::InvalidAmount);
+        }
+        if reward_amount <= 0 {
+            return Err(QuidError::NegativeReward);
+        }
         Ok(())
     }
 
     fn validate_expiry(expires_at: Option<u64>, now: u64) -> Result<(), QuidError> {
         if let Some(deadline) = expires_at {
-            if deadline <= now { return Err(QuidError::ExpiryInThePast); }
+            if deadline <= now {
+                return Err(QuidError::ExpiryInThePast);
+            }
         }
         Ok(())
     }
 
     fn get_next_mission_id(env: &Env) -> u64 {
-        let mut count: u64 = env.storage().instance().get(&DataKey::MissionCount).unwrap_or(0);
+        let mut count: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::MissionCount)
+            .unwrap_or(0);
         count = count.checked_add(1).unwrap_or(count);
         env.storage().instance().set(&DataKey::MissionCount, &count);
         count
