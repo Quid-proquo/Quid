@@ -1,7 +1,10 @@
 import { DuplicateDetectorService } from './duplicate-detector.service';
 
 describe('DuplicateDetectorService', () => {
-  const prisma: any = { submission: { findUnique: jest.fn(), findMany: jest.fn() }, duplicateCandidate: { create: jest.fn() } };
+  const prisma: any = {
+    submission: { findUnique: jest.fn(), findMany: jest.fn() },
+    duplicateCandidate: { create: jest.fn() },
+  };
   const service = new DuplicateDetectorService(prisma);
 
   it('flags identical/paraphrased and not unrelated', () => {

@@ -247,7 +247,6 @@ fn expired_signed_proof_rejected() {
     assert_eq!(err, Err(Ok(ProofError::AttestationExpired)));
 }
 
-
 #[test]
 fn challenge_window_blocks_validity_until_resolved() {
     // Status enum transitions are covered at the type level; full env harness

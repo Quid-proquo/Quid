@@ -10,7 +10,11 @@ describe('redact', () => {
     const text = JSON.stringify(out);
     expect(text).not.toContain('abc.def.ghi');
     expect(out.headers.authorization).toBe(REDACTED);
-    expect(out.user).toEqual({ email: REDACTED, clientSecret: REDACTED, name: 'ok' });
+    expect(out.user).toEqual({
+      email: REDACTED,
+      clientSecret: REDACTED,
+      name: 'ok',
+    });
     expect(out.headers.accept).toBe('json');
   });
 });

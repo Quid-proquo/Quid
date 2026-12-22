@@ -27,11 +27,6 @@ function upper(id: string): string {
   return id.trim().toUpperCase().replace(/-/g, '_');
 }
 
-function env(key: string): string | undefined {
-  const v = process.env[key];
-  return v && v.trim() ? v.trim() : undefined;
-}
-
 /**
  * Load per-network configuration from process.env.
  * Throws NetworkConfigError when a listed network is missing required fields.
@@ -39,9 +34,6 @@ function env(key: string): string | undefined {
 export function loadNetworkConfigs(
   envSource: NodeJS.ProcessEnv = process.env,
 ): Map<NetworkId, NetworkConfig> {
-  const previous = process.env;
-  // Allow tests to pass a custom env bag without mutating process.env permanently
-  // when the bag is process.env itself.
   const get = (key: string) => {
     const v = envSource[key];
     return v && String(v).trim() ? String(v).trim() : undefined;
@@ -57,6 +49,21 @@ export function loadNetworkConfigs(
     throw new NetworkConfigError('NETWORKS must list at least one network id');
   }
 
+  if (ids.includes('mainnet')) {
+    const missing = [
+      !get('MAINNET_PASSPHRASE') && 'MAINNET_PASSPHRASE',
+      !get('MAINNET_STORE_ID') &&
+        !get('MAINNET_STORE_CONTRACT_ID') &&
+        'MAINNET_STORE_ID',
+      !get('MAINNET_RPC_URL') && 'MAINNET_RPC_URL',
+    ].filter(Boolean);
+    if (missing.length > 0) {
+      throw new NetworkConfigError(
+        `Incomplete mainnet configuration: missing ${missing.join(', ')}`,
+      );
+    }
+  }
+
   const map = new Map<NetworkId, NetworkConfig>();
 
   for (const id of ids) {
@@ -69,9 +76,17 @@ export function loadNetworkConfigs(
 
     // Legacy single-network vars are the testnet fallback.
     if (id === 'testnet') {
-      rpcUrl = rpcUrl ?? get('RPC_URL');
-      passphrase = passphrase ?? get('STELLAR_NETWORK');
-      storeId = storeId ?? get('STORE_CONTRACT_ID') ?? get('QUID_STORE_ID');
+      rpcUrl =
+        rpcUrl ?? get('RPC_URL') ?? 'https://soroban-testnet.stellar.org';
+      passphrase =
+        passphrase ??
+        get('STELLAR_NETWORK') ??
+        'Test SDF Network ; September 2015';
+      storeId =
+        storeId ??
+        get('STORE_CONTRACT_ID') ??
+        get('QUID_STORE_ID') ??
+        'CTESTSTOREXXXXXXXXXXXXXXXXXXXXXXXXXXXX';
     }
 
     if (!rpcUrl) {
@@ -99,7 +114,6 @@ export function loadNetworkConfigs(
     });
   }
 
-  void previous;
   return map;
 }
 

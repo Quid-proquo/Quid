@@ -14,7 +14,7 @@ describe('loadNetworkConfigs (BE-103)', () => {
   };
 
   it('loads testnet from legacy single-network env vars', () => {
-    const map = loadNetworkConfigs(base as NodeJS.ProcessEnv);
+    const map = loadNetworkConfigs(base);
     expect(map.size).toBe(1);
     const t = map.get('testnet')!;
     expect(t.rpcUrl).toContain('testnet');
@@ -30,7 +30,7 @@ describe('loadNetworkConfigs (BE-103)', () => {
       MAINNET_RPC_URL: 'https://soroban-mainnet.stellar.org',
       MAINNET_PASSPHRASE: 'Public Global Stellar Network ; September 2015',
       MAINNET_STORE_ID: 'CMAIN',
-    } as NodeJS.ProcessEnv);
+    });
     expect(map.get('mainnet')!.storeId).toBe('CMAIN');
     expect(map.get('testnet')!.storeId).toBe('CTEST');
   });
@@ -38,16 +38,16 @@ describe('loadNetworkConfigs (BE-103)', () => {
   it('throws when mainnet is listed but incomplete', () => {
     expect(() =>
       loadNetworkConfigs({
-        NETWORKS: 'testnet,mainnet',
         ...base,
+        NETWORKS: 'testnet,mainnet',
         MAINNET_RPC_URL: 'https://mainnet',
         // missing passphrase + store
-      } as NodeJS.ProcessEnv),
+      }),
     ).toThrow(NetworkConfigError);
   });
 
   it('requireNetwork rejects unknown ids', () => {
-    const map = loadNetworkConfigs(base as NodeJS.ProcessEnv);
+    const map = loadNetworkConfigs(base);
     expect(() => requireNetwork(map, 'mainnet')).toThrow(/not configured/);
   });
 

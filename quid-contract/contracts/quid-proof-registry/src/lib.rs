@@ -281,7 +281,6 @@ impl QuidProofRegistry {
         )
     }
 
-
     fn assert_verifier(env: &Env, verifier: &Address) -> Result<(), ProofError> {
         if env
             .storage()

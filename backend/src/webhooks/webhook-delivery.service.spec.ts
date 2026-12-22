@@ -24,9 +24,9 @@ describe('webhook signing (BE-086)', () => {
 
   it('rejects tampered body', () => {
     const { header } = signWebhookPayload(secret, body, ts);
-    expect(
-      verifyWebhookSignature(secret, body + 'x', header, 10 ** 12),
-    ).toBe(false);
+    expect(verifyWebhookSignature(secret, body + 'x', header, 10 ** 12)).toBe(
+      false,
+    );
   });
 });
 
@@ -35,14 +35,16 @@ describe('WebhookDeliveryService', () => {
     const map = new Map<string, WebhookDeliveryRecord>();
     const deactivated: string[] = [];
     const store: DeliveryStore = {
-      async save(d) {
+      save(d) {
         map.set(d.id, { ...d });
+        return Promise.resolve();
       },
-      async get(id) {
-        return map.get(id) ?? null;
+      get(id) {
+        return Promise.resolve(map.get(id) ?? null);
       },
-      async deactivateSubscription(id) {
+      deactivateSubscription(id) {
         deactivated.push(id);
+        return Promise.resolve();
       },
     };
     return { store, map, deactivated };
@@ -50,7 +52,11 @@ describe('WebhookDeliveryService', () => {
 
   it('delivers successfully and records success', async () => {
     const { store, map } = memoryStore();
-    const fetchImpl = jest.fn(async () => ({ status: 200 })) as unknown as typeof fetch;
+    const fetchImpl = jest.fn(() =>
+      Promise.resolve({
+        status: 200,
+      }),
+    ) as unknown as typeof fetch;
     const svc = new WebhookDeliveryService(store, fetchImpl);
     const sub = {
       id: 'sub1',
@@ -78,7 +84,11 @@ describe('WebhookDeliveryService', () => {
 
   it('schedules retry on HTTP 500 and marks failed after max attempts', async () => {
     const { store } = memoryStore();
-    const fetchImpl = jest.fn(async () => ({ status: 500 })) as unknown as typeof fetch;
+    const fetchImpl = jest.fn(() =>
+      Promise.resolve({
+        status: 500,
+      }),
+    ) as unknown as typeof fetch;
     const svc = new WebhookDeliveryService(store, fetchImpl);
     const sub = {
       id: 'sub2',
@@ -100,7 +110,11 @@ describe('WebhookDeliveryService', () => {
 
   it('does not follow redirects', async () => {
     const { store } = memoryStore();
-    const fetchImpl = jest.fn(async () => ({ status: 302 })) as unknown as typeof fetch;
+    const fetchImpl = jest.fn(() =>
+      Promise.resolve({
+        status: 302,
+      }),
+    ) as unknown as typeof fetch;
     const svc = new WebhookDeliveryService(store, fetchImpl);
     const d = await svc.deliver(
       {
@@ -119,7 +133,11 @@ describe('WebhookDeliveryService', () => {
 
   it('deactivates after consecutive failure threshold', async () => {
     const { store, deactivated } = memoryStore();
-    const fetchImpl = jest.fn(async () => ({ status: 500 })) as unknown as typeof fetch;
+    const fetchImpl = jest.fn(() =>
+      Promise.resolve({
+        status: 500,
+      }),
+    ) as unknown as typeof fetch;
     const svc = new WebhookDeliveryService(store, fetchImpl);
     const sub = {
       id: 'sub4',

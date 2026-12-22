@@ -26,7 +26,12 @@ const MAX_RETRIES = 4;
 export class SorobanRpcService {
   private readonly clients = new Map<
     string,
-    { server: RpcServer; config: NetworkConfig; active: number; queue: Array<() => void> }
+    {
+      server: RpcServer;
+      config: NetworkConfig;
+      active: number;
+      queue: Array<() => void>;
+    }
   >();
   private readonly networks: Map<NetworkId, NetworkConfig>;
   private readonly maxConcurrency: number;
@@ -40,11 +45,13 @@ export class SorobanRpcService {
     this.networks = loadNetworkConfigs(process.env);
     this.defaultNetwork = this.networks.has('testnet')
       ? 'testnet'
-      : [...this.networks.keys()][0]!;
+      : [...this.networks.keys()][0];
 
     for (const [id, cfg] of this.networks) {
       this.clients.set(id, {
-        server: new rpc.Server(cfg.rpcUrl, { allowHttp: cfg.rpcUrl.startsWith('http://') }),
+        server: new rpc.Server(cfg.rpcUrl, {
+          allowHttp: cfg.rpcUrl.startsWith('http://'),
+        }),
         config: cfg,
         active: 0,
         queue: [],
@@ -56,17 +63,18 @@ export class SorobanRpcService {
   forNetwork(network: string): {
     network: NetworkConfig;
     getTransaction: (hash: string) => Promise<unknown>;
-    getLedgerEntries: (...args: unknown[]) => Promise<unknown>;
+    getLedgerEntries: (
+      ...args: Parameters<RpcServer['getLedgerEntries']>
+    ) => Promise<unknown>;
   } {
     const cfg = requireNetwork(this.networks, network);
     const client = this.clients.get(cfg.id)!;
     return {
       network: cfg,
-      getTransaction: (hash: string) => this.withClient(client, () => client.server.getTransaction(hash)),
-      getLedgerEntries: (...args: unknown[]) =>
-        this.withClient(client, () =>
-          (client.server.getLedgerEntries as Function).apply(client.server, args),
-        ),
+      getTransaction: (hash: string) =>
+        this.withClient(client, () => client.server.getTransaction(hash)),
+      getLedgerEntries: (...args: Parameters<RpcServer['getLedgerEntries']>) =>
+        this.withClient(client, () => client.server.getLedgerEntries(...args)),
     };
   }
 
@@ -77,6 +85,20 @@ export class SorobanRpcService {
   /** Legacy helpers default to the primary (testnet) client. */
   async getTransaction(hash: string): Promise<unknown> {
     return this.forNetwork(this.defaultNetwork).getTransaction(hash);
+  }
+
+  async getEvents(
+    request: Parameters<RpcServer['getEvents']>[0],
+  ): Promise<Awaited<ReturnType<RpcServer['getEvents']>>> {
+    const cfg = requireNetwork(this.networks, String(this.defaultNetwork));
+    const client = this.clients.get(cfg.id)!;
+    return this.withClient(client, () => client.server.getEvents(request));
+  }
+
+  async getLatestLedger(): Promise<unknown> {
+    const cfg = requireNetwork(this.networks, String(this.defaultNetwork));
+    const client = this.clients.get(cfg.id)!;
+    return this.withClient(client, () => client.server.getLatestLedger());
   }
 
   private async withClient<T>(
@@ -100,8 +122,14 @@ export class SorobanRpcService {
         last = err;
         const status = (err as { status?: number })?.status;
         if (status === 404) throw new RpcNotFoundError(String(err));
+        if (status === 400) throw err;
         if (status === 429) {
-          if (attempt === MAX_RETRIES) throw new RpcRateLimitedError(String(err));
+          if (attempt === MAX_RETRIES)
+            throw new RpcRateLimitedError(String(err));
+        } else if (status === 503) {
+          if (attempt === MAX_RETRIES)
+            throw new RpcUnavailableError(String(err));
+          continue;
         } else if (attempt === MAX_RETRIES) {
           throw new RpcUnavailableError(String(err));
         }
@@ -111,7 +139,10 @@ export class SorobanRpcService {
     throw new RpcUnavailableError(String(last));
   }
 
-  private acquire(client: { active: number; queue: Array<() => void> }): Promise<void> {
+  private acquire(client: {
+    active: number;
+    queue: Array<() => void>;
+  }): Promise<void> {
     if (client.active < this.maxConcurrency) {
       client.active += 1;
       return Promise.resolve();
