@@ -109,6 +109,7 @@ describe('MissionsController', () => {
       'mission-1',
       'sub-1',
       '0xabc',
+      { ip: undefined, userAgent: undefined },
     );
   });
 
@@ -129,6 +130,7 @@ describe('MissionsController', () => {
       'sub-1',
       '0xabc',
       'Incomplete work',
+      { ip: undefined, userAgent: undefined },
     );
   });
 

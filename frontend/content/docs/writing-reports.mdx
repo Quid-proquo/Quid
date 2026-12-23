@@ -1,0 +1,43 @@
+# Writing great reports
+
+Creators pay for reports they can act on. A great report lets an engineer reproduce the problem in minutes without asking you anything.
+
+## Use the structured report
+
+Quid reports follow the `quid.report.v1` format:
+
+| Field | What to write |
+|-------|---------------|
+| Title | What is broken, in one line: "Swap button does nothing after entering an amount" |
+| Severity | `critical`, `high`, `medium`, `low` or `info` |
+| Steps to reproduce | Numbered, one action per step |
+| Expected | What should have happened |
+| Actual | What happened instead |
+| Environment | Device, browser and wallet |
+| Attachments | Screenshots or a short screen recording |
+
+## Pick the right severity
+
+- **Critical**: funds at risk or the core flow is impossible.
+- **High**: a main feature fails, with no reasonable workaround.
+- **Medium**: something is wrong but there is a workaround.
+- **Low**: cosmetic or minor annoyances.
+- **Info**: suggestions and UX feedback.
+
+Overstating severity hurts your reputation more than it helps.
+
+## Steps that actually reproduce
+
+1. Start from a clean state ("Fresh Freighter account with 100 XLM").
+2. Give exact values ("Enter 0.0000001", not "a tiny amount").
+3. Stop at the first wrong behaviour.
+
+The creator can tick each step as they reproduce it, so keep one action per step.
+
+## Attach evidence
+
+A screenshot of the error and a 20-second recording beat a paragraph of text. If the bug involves a transaction, add its hash in **Linked transaction**.
+
+## Avoid duplicates
+
+Check the mission's existing reports first. Near-identical reports are detected and are unlikely to be paid twice.

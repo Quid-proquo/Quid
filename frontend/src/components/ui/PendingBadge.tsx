@@ -6,7 +6,7 @@ interface PendingBadgeProps {
 }
 
 /**
- * Issue #349 – Shown on a quest row immediately after the user signs the
+ * Issue #349 – Shown on a mission row immediately after the user signs the
  * on-chain transaction.  Disappears once the indexer catches up and the API
  * reflects the submission.
  */

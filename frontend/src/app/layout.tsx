@@ -1,9 +1,12 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { WalletProvider } from "@/context/WalletProvider";
 import { ToastProvider } from "@/context/ToastContext";
 import { getSiteUrl } from "@/lib/site-url";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
+import { QueryProvider } from "@/components/providers/QueryProvider";
+import { ErrorTrackingInit } from "@/components/errors/ErrorTrackingInit";
 
 const spaceGrotesk = Space_Grotesk({
   variable: "--font-space-grotesk",
@@ -41,21 +44,36 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f4f0e6" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+  ],
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    // suppressHydrationWarning: the theme script sets data-theme before React hydrates.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* FE-081: apply the saved/system theme before first paint (no flash). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body
         className={`${spaceGrotesk.variable} ${geistMono.variable} font-sans antialiased bg-background text-foreground brutal-grid-bg`}
       >
-        <ToastProvider>
-          <WalletProvider>
-            {children}
-          </WalletProvider>
-        </ToastProvider>
+        <ErrorTrackingInit />
+        <QueryProvider>
+          <ToastProvider>
+            <WalletProvider>
+              {children}
+            </WalletProvider>
+          </ToastProvider>
+        </QueryProvider>
       </body>
     </html>
   );

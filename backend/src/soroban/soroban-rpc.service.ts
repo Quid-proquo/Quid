@@ -1,7 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { rpc } from '@stellar/stellar-sdk';
-import { RpcNotFoundError, RpcRateLimitedError, RpcUnavailableError } from './soroban-rpc.errors';
+import {
+  RpcNotFoundError,
+  RpcRateLimitedError,
+  RpcUnavailableError,
+} from './soroban-rpc.errors';
 
 type RpcServer = rpc.Server;
 
@@ -16,13 +20,23 @@ export class SorobanRpcService {
   private readonly queue: Array<() => void> = [];
 
   constructor(private readonly config: ConfigService) {
-    const rpcUrl = this.config.get<string>('RPC_URL') ?? 'http://localhost:8000';
-    this.server = new rpc.Server(rpcUrl, { allowHttp: rpcUrl.startsWith('http://') });
-    const configured = Number(this.config.get<string>('RPC_MAX_CONCURRENCY') ?? DEFAULT_MAX_CONCURRENCY);
-    this.maxConcurrency = Number.isFinite(configured) && configured > 0 ? Math.floor(configured) : DEFAULT_MAX_CONCURRENCY;
+    const rpcUrl =
+      this.config.get<string>('RPC_URL') ?? 'http://localhost:8000';
+    this.server = new rpc.Server(rpcUrl, {
+      allowHttp: rpcUrl.startsWith('http://'),
+    });
+    const configured = Number(
+      this.config.get<string>('RPC_MAX_CONCURRENCY') ?? DEFAULT_MAX_CONCURRENCY,
+    );
+    this.maxConcurrency =
+      Number.isFinite(configured) && configured > 0
+        ? Math.floor(configured)
+        : DEFAULT_MAX_CONCURRENCY;
   }
 
-  async getEvents(request: Parameters<RpcServer['getEvents']>[0]): ReturnType<RpcServer['getEvents']> {
+  async getEvents(
+    request: Parameters<RpcServer['getEvents']>[0],
+  ): ReturnType<RpcServer['getEvents']> {
     return this.withRetryAndLimit(() => this.server.getEvents(request));
   }
 
@@ -30,12 +44,18 @@ export class SorobanRpcService {
     return this.withRetryAndLimit(() => this.server.getTransaction(hash));
   }
 
-  async getLedgerEntries(...keys: Parameters<RpcServer['getLedgerEntries']>): ReturnType<RpcServer['getLedgerEntries']> {
+  async getLedgerEntries(
+    ...keys: Parameters<RpcServer['getLedgerEntries']>
+  ): ReturnType<RpcServer['getLedgerEntries']> {
     return this.withRetryAndLimit(() => this.server.getLedgerEntries(...keys));
   }
 
-  async simulateTransaction(...args: Parameters<RpcServer['simulateTransaction']>): ReturnType<RpcServer['simulateTransaction']> {
-    return this.withRetryAndLimit(() => this.server.simulateTransaction(...args));
+  async simulateTransaction(
+    ...args: Parameters<RpcServer['simulateTransaction']>
+  ): ReturnType<RpcServer['simulateTransaction']> {
+    return this.withRetryAndLimit(() =>
+      this.server.simulateTransaction(...args),
+    );
   }
 
   async getLatestLedger(): ReturnType<RpcServer['getLatestLedger']> {
@@ -60,7 +80,10 @@ export class SorobanRpcService {
       } catch (error) {
         lastError = error;
         const mapped = this.mapError(error);
-        if (mapped instanceof RpcNotFoundError || this.isNonRetryable4xx(error)) {
+        if (
+          mapped instanceof RpcNotFoundError ||
+          this.isNonRetryable4xx(error)
+        ) {
           throw mapped;
         }
         attempt += 1;
@@ -75,13 +98,23 @@ export class SorobanRpcService {
 
   private isNonRetryable4xx(error: unknown): boolean {
     const status = this.getStatus(error);
-    return status !== undefined && status >= 400 && status < 500 && status !== 429;
+    return (
+      status !== undefined && status >= 400 && status < 500 && status !== 429
+    );
   }
 
   private getStatus(error: unknown): number | undefined {
     if (!error || typeof error !== 'object') return undefined;
-    const anyErr = error as { status?: number; response?: { status?: number }; code?: number };
-    return anyErr.status ?? anyErr.response?.status ?? (typeof anyErr.code === 'number' ? anyErr.code : undefined);
+    const anyErr = error as {
+      status?: number;
+      response?: { status?: number };
+      code?: number;
+    };
+    return (
+      anyErr.status ??
+      anyErr.response?.status ??
+      (typeof anyErr.code === 'number' ? anyErr.code : undefined)
+    );
   }
 
   private mapError(error: unknown): Error {
@@ -89,8 +122,10 @@ export class SorobanRpcService {
     const message = error instanceof Error ? error.message : String(error);
     if (status === 404) return new RpcNotFoundError(message, error);
     if (status === 429) return new RpcRateLimitedError(message, error);
-    if (status !== undefined && status >= 400 && status < 500) return error instanceof Error ? error : new Error(message);
-    if (status !== undefined && status >= 500) return new RpcUnavailableError(message, error);
+    if (status !== undefined && status >= 400 && status < 500)
+      return error instanceof Error ? error : new Error(message);
+    if (status !== undefined && status >= 500)
+      return new RpcUnavailableError(message, error);
     return new RpcUnavailableError(message, error);
   }
 

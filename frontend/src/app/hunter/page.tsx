@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import HunterQuestTabs from "@/components/hunter/HunterQuestTabs";
+import HunterMissionTabs from "@/components/hunter/HunterMissionTabs";
 
 const earners = [
   ["Samuel", "Download and test the lat...", "10 XLM"],
@@ -50,7 +50,7 @@ export default function HunterDashboard() {
               Start walkthrough
             </Link>
           </div>
-          <HunterQuestTabs />
+          <HunterMissionTabs />
         </section>
 
         <aside className="border-foreground/30 lg:border-l lg:pl-8">

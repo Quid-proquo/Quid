@@ -4,7 +4,7 @@ import {
   PLACEHOLDER_CONTRACT_ID,
 } from "@/lib/contract-allowlist";
 import { getMissionVisibility, isIndexableMission } from "@/lib/missions-api";
-import { rewardCalculations } from "@/components/creator/quests/wizard/types";
+import { rewardCalculations } from "@/components/creator/missions/wizard/types";
 
 const VALID_CONTRACT_ID = `CB${"A".repeat(54)}`;
 

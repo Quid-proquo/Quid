@@ -4,6 +4,7 @@ import {
   nativeToScVal,
   rpc,
   scValToNative,
+  StrKey,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -50,6 +51,11 @@ export interface CreateMissionParams {
 export interface CreateMissionReceipt {
   missionId: string;
   txHash: string;
+}
+
+export interface SetMissionRequirementParams {
+  missionId: string;
+  ownerAddress: string;
 }
 
 export interface QuidStoreMission {
@@ -236,6 +242,35 @@ export async function createMission(
   } catch (error) {
     throw toUserCreateError(error);
   }
+}
+
+/** Attaches a newly-created mission to the configured proof registry. */
+export async function setMissionRequirement({
+  missionId,
+  ownerAddress,
+}: SetMissionRequirementParams): Promise<{ txHash: string }> {
+  if (!/^\d+$/.test(missionId)) {
+    throw new Error("Mission id must be a non-negative integer.");
+  }
+  if (!ownerAddress) {
+    throw new Error("Connect the mission owner wallet to set Proof-of-Test.");
+  }
+
+  const proofRegistryId =
+    process.env.NEXT_PUBLIC_QUID_PROOF_REGISTRY_ID?.trim();
+  if (!proofRegistryId || !StrKey.isValidContract(proofRegistryId)) {
+    throw new Error(
+      "A valid NEXT_PUBLIC_QUID_PROOF_REGISTRY_ID is required to enable Proof-of-Test.",
+    );
+  }
+
+  const call = getStoreContract().call(
+    "set_test_requirement",
+    nativeToScVal(BigInt(missionId), { type: "u64" }),
+    new Address(proofRegistryId).toScVal(),
+  );
+  const result = await submitAndConfirm(call, ownerAddress);
+  return { txHash: result.txHash };
 }
 
 function recordValue(value: unknown): Record<string, unknown> | null {

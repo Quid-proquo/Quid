@@ -1,4 +1,5 @@
 import { getApiBaseUrl } from "@/lib/api-base";
+import { toApiError } from "@/lib/api/errors";
 
 /**
  * Issue #326: public (unauthenticated) `GET /missions` list client, shared by
@@ -53,7 +54,7 @@ export async function fetchPublicMission(id: string): Promise<PublicMission | nu
     `${getApiBaseUrl()}/missions/${encodeURIComponent(id)}`
   );
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`Unable to load mission (${response.status})`);
+  if (!response.ok) throw await toApiError(response);
   return (await response.json()) as PublicMission;
 }
 
@@ -69,7 +70,7 @@ export async function fetchPublicMissions(
   const response = await fetch(`${getApiBaseUrl()}/missions${qs ? `?${qs}` : ""}`);
 
   if (!response.ok) {
-    throw new Error(`Unable to load missions (${response.status})`);
+    throw await toApiError(response);
   }
 
   return (await response.json()) as PublicMission[];

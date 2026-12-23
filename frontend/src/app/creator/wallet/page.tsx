@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { useWallet } from "@/app/hooks/useWallet";
 import { SafeExternalLink } from "@/components/ui/safe-external-link";
+import { EscrowOverview } from "@/features/wallet/EscrowOverview";
+import { useCreatorEscrow } from "@/features/wallet/useCreatorEscrow";
 
 
 
@@ -382,8 +384,23 @@ export default function WalletPage() {
             </div>
           </div>
         </div>
+
+        {/* FE-078: escrow per mission, pending payouts, fees and spend history. */}
+        <CreatorEscrowSection address={publicKey} />
       </div>
     </div>
+  );
+}
+
+function CreatorEscrowSection({ address }: { address: string }) {
+  const escrow = useCreatorEscrow(address);
+  return (
+    <EscrowOverview
+      data={escrow.data}
+      loading={escrow.loading}
+      error={escrow.error}
+      onRetry={() => void escrow.reload()}
+    />
   );
 }
 

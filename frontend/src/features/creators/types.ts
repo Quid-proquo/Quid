@@ -1,9 +1,9 @@
-export type QuestCategory = 'Product' | 'Development' | 'Marketing' | 'Events';
+export type MissionCategory = 'Product' | 'Development' | 'Marketing' | 'Events';
 
-export interface Quest {
+export interface Mission {
   id: string;
   title: string;
-  category: QuestCategory;
+  category: MissionCategory;
   budget: string;
   dueDate: string;
   submissionCount: {
@@ -16,16 +16,16 @@ export interface Quest {
 
 export interface Response {
   id: string;
-  questId: string;
+  missionId: string;
   respondentName: string;
   respondentAvatar?: string;
-  questTitle: string;
+  missionTitle: string;
   timeSinceSubmission: string;
   submittedAt: Date;
 }
 
 export interface DashboardStats {
-  activeQuests: number;
+  activeMissions: number;
   totalResponses: number;
   totalRewards: number;
 }

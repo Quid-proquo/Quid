@@ -1,10 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import { Submission } from "@/app/hooks/useQuestData";
+import { Submission } from "@/app/hooks/useMissionData";
 import { useState } from "react";
 import { toast } from "@/context/ToastContext";
 import { ComingSoonBadge } from "@/components/ui/coming-soon";
+import { ReportViewer, SeverityBadge } from "@/features/reports/ReportViewer";
+import { summarizeReport } from "@/features/reports/report-schema";
 
 export default function SubmissionCard({
   submission,
@@ -27,12 +29,14 @@ export default function SubmissionCard({
   isPaying?: boolean;
   /** True while the reject_submission transaction is in flight (issue #321). */
   isRejecting?: boolean;
-  /** Blocks the approve CTA — wrong network, or not the quest founder. */
+  /** Blocks the approve CTA — wrong network, or not the mission founder. */
   approveDisabled?: boolean;
   /** Shown as the disabled button's tooltip. */
   approveDisabledReason?: string;
 }) {
   const [selectWinner, setSelectWinner] = useState<Record<string, boolean>>({});
+  const [showReport, setShowReport] = useState(false);
+  const summary = summarizeReport(submission.payload ?? submission.content);
   const isWinnerSelected = selectWinner[submission.id] || isApproved;
 
   const getStatusColor = (status: string) => {
@@ -60,7 +64,7 @@ export default function SubmissionCard({
               Click this{" "}
               <span>
                 <Image
-                  src="/quest-detail/stellar-icon.png"
+                  src="/mission-detail/stellar-icon.png"
                   alt="Stellar"
                   width={16}
                   height={16}
@@ -81,7 +85,7 @@ export default function SubmissionCard({
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center text-foreground px-2 md:px-4 gap-4 md:gap-0 w-full">
             <div className="flex items-center gap-2 flex-1">
               <Image
-                src="/quest-detail/avatar-quid.png"
+                src="/mission-detail/avatar-quid.png"
                 alt={submission.user}
                 width={48}
                 height={48}
@@ -95,9 +99,19 @@ export default function SubmissionCard({
                     ? submission.date.toLocaleDateString()
                     : submission.date}
                 </p>
-                <p className="text-xs md:text-sm text-gray-400 truncate">
-                  {submission.content}
+                <p className="flex items-center gap-2 text-xs md:text-sm text-gray-400 min-w-0">
+                  {summary.severity && <SeverityBadge severity={summary.severity} />}
+                  <span className="truncate">{summary.text || submission.content}</span>
                 </p>
+                <button
+                  type="button"
+                  onClick={() => setShowReport((v) => !v)}
+                  aria-expanded={showReport}
+                  aria-controls={`report-${submission.id}`}
+                  className="self-start text-xs font-bold uppercase underline"
+                >
+                  {showReport ? "Hide report" : "View report"}
+                </button>
               </div>
             </div>
             <div className="flex items-center gap-3 md:gap-4">
@@ -178,7 +192,7 @@ export default function SubmissionCard({
                 aria-label="Select as winner"
               >
                 <Image
-                  src="/quest-detail/stellar-icon.png"
+                  src="/mission-detail/stellar-icon.png"
                   alt="Select as winner"
                   width={32}
                   height={32}
@@ -187,6 +201,11 @@ export default function SubmissionCard({
               </button>
             </div>
           </div>
+          {showReport && (
+            <div id={`report-${submission.id}`} className="mx-2 border-2 border-foreground bg-card p-3 md:mx-4 md:p-4">
+              <ReportViewer submissionId={submission.id} payload={submission.payload ?? null} fallbackText={submission.content} />
+            </div>
+          )}
         </div>
       </div>
     </div>

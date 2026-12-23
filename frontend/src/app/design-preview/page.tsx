@@ -42,7 +42,7 @@ const buttonVariants = [
 ] as const;
 
 const skeletonVariants = [
-  "quest",
+  "mission",
   "submission",
   "card",
   "row",
@@ -204,7 +204,7 @@ export default function DesignPreviewPage() {
             <AccordionItem value="accordion-two" className="px-4">
               <AccordionTrigger>How are rewards paid?</AccordionTrigger>
               <AccordionContent>
-                Approved reports are paid from the quest escrow after review.
+                Approved reports are paid from the mission escrow after review.
               </AccordionContent>
             </AccordionItem>
             <AccordionItem value="accordion-three" disabled className="px-4">
@@ -227,10 +227,10 @@ export default function DesignPreviewPage() {
             />
             <EmptyState
               variant="card"
-              title="No quests found"
+              title="No missions found"
               description="The card variant uses the brutalist border and shadow."
               icon={Sparkles}
-              action={{ label: "Create quest", onClick: () => undefined }}
+              action={{ label: "Create mission", onClick: () => undefined }}
               secondaryAction={
                 <Button variant="outline" size="sm">
                   Learn more
@@ -318,7 +318,7 @@ export default function DesignPreviewPage() {
             />
             <FormStatus
               status="success"
-              successMessage="Your quest is live."
+              successMessage="Your mission is live."
             />
             <FormStatus
               status="error"

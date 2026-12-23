@@ -413,7 +413,7 @@ export default function MilestonesPage() {
       )}
 
       {loading ? (
-        <SkeletonList count={2} variant="quest" />
+        <SkeletonList count={2} variant="mission" />
       ) : loadError ? (
         <div className="flex flex-col items-center py-12 text-center">
           <AlertCircle className="mb-3 size-6 text-red-400" />

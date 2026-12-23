@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useWallet } from "@/context/WalletProvider";
 import { Bell, LogOut } from "lucide-react";
 import { useState } from "react";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
 const topNavItems = [
   {
@@ -12,7 +13,7 @@ const topNavItems = [
     label: "Overview",
   },
   {
-    href: "/creator/quests",
+    href: "/creator/missions",
     label: "Missions",
   },
   {
@@ -64,7 +65,11 @@ export default function TopNav() {
               {publicKey ? truncateKey(publicKey) : ""}
             </button>
             {showLogout && (
-              <div className="absolute right-0 z-50 mt-2 w-48 brutal-border brutal-shadow bg-card p-2">
+              <div className="absolute right-0 z-50 mt-2 w-60 brutal-border brutal-shadow bg-card p-2">
+                <div className="mb-2 border-b border-foreground/20 px-1 pb-2">
+                  <p className="mb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Theme</p>
+                  <ThemeToggle />
+                </div>
                 <button
                   type="button"
                   onClick={() => {

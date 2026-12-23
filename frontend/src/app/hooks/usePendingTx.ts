@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface PendingEntry {
-  /** Local identifier for the quest / mission row */
-  questId: string;
+  /** Local identifier for the mission / mission row */
+  missionId: string;
   /** On-chain tx hash returned by submitFeedbackToContract */
   txHash: string;
   /** ISO timestamp when the tx was signed – used to expire stale entries */
@@ -46,7 +46,7 @@ function writeStorage(entries: PendingEntry[]): void {
  * Issue #349 – Indexer lag UX with optimistic pending states.
  *
  * Returns:
- *  - `pendingIds` – set of questIds whose tx has been signed but the indexer
+ *  - `pendingIds` – set of missionIds whose tx has been signed but the indexer
  *    hasn't caught up yet. Used to render the "Pending" badge.
  *  - `addPendingTx` – call right after a successful on-chain sign.
  *  - `isPending(id)` – convenience predicate.
@@ -67,16 +67,16 @@ export function usePendingTx(apiUrl: string, hunterAddress?: string) {
 
   /** Add a pending entry immediately after the user signs the transaction */
   const addPendingTx = useCallback(
-    (questId: string, txHash: string) => {
+    (missionId: string, txHash: string) => {
       const entry: PendingEntry = {
-        questId,
+        missionId,
         txHash,
         signedAt: new Date().toISOString(),
         submissionId: null,
       };
       setEntries((prev) => {
-        // Deduplicate by questId – replace if already present
-        const without = prev.filter((e) => e.questId !== questId);
+        // Deduplicate by missionId – replace if already present
+        const without = prev.filter((e) => e.missionId !== missionId);
         return [...without, entry];
       });
     },
@@ -84,19 +84,19 @@ export function usePendingTx(apiUrl: string, hunterAddress?: string) {
   );
 
   /** Remove a pending entry once the API confirms it */
-  const clearPendingTx = useCallback((questId: string) => {
-    setEntries((prev) => prev.filter((e) => e.questId !== questId));
+  const clearPendingTx = useCallback((missionId: string) => {
+    setEntries((prev) => prev.filter((e) => e.missionId !== missionId));
   }, []);
 
-  /** Returns true when a questId still has an unconfirmed tx */
+  /** Returns true when a missionId still has an unconfirmed tx */
   const isPending = useCallback(
-    (questId: string) => entries.some((e) => e.questId === questId),
+    (missionId: string) => entries.some((e) => e.missionId === missionId),
     [entries],
   );
 
   /**
    * Poll the backend for each pending entry. We check the hunter's own
-   * submissions list – when the questId appears in the PENDING/APPROVED/PAID
+   * submissions list – when the missionId appears in the PENDING/APPROVED/PAID
    * status the indexer has caught up and we can clear the optimistic badge.
    */
   useEffect(() => {
@@ -109,12 +109,12 @@ export function usePendingTx(apiUrl: string, hunterAddress?: string) {
     }
 
     const poll = async () => {
-      // Fetch hunter submissions for each pending quest in parallel
+      // Fetch hunter submissions for each pending mission in parallel
       await Promise.allSettled(
         entries.map(async (entry) => {
           try {
             // Try the missions detail endpoint to see if the submission exists
-            const url = `${apiUrl}/missions/${entry.questId}/submissions`;
+            const url = `${apiUrl}/missions/${entry.missionId}/submissions`;
             const res = await fetch(url, {
               headers: hunterAddress
                 ? {} // auth header injected by middleware if needed
@@ -128,7 +128,7 @@ export function usePendingTx(apiUrl: string, hunterAddress?: string) {
               (s) => s.hunterAddress === hunterAddress,
             );
             if (found) {
-              clearPendingTx(entry.questId);
+              clearPendingTx(entry.missionId);
             }
           } catch {
             // network error – keep polling
@@ -150,7 +150,7 @@ export function usePendingTx(apiUrl: string, hunterAddress?: string) {
   }, [entries, hunterAddress, apiUrl, clearPendingTx]);
 
   return {
-    pendingIds: new Set(entries.map((e) => e.questId)),
+    pendingIds: new Set(entries.map((e) => e.missionId)),
     addPendingTx,
     clearPendingTx,
     isPending,

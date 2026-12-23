@@ -1,0 +1,27 @@
+# Reputation
+
+Your reputation is the record of paid work tied to your wallet. Creators use it to pick testers, and it is public: anyone can see it on your **passport** page at `/passport/<your address>`.
+
+## Attestations
+
+When a creator pays you, the store can issue an **attestation** on the `quid-reputation` contract, linking your wallet, the mission and your report's content id. Attestations cannot be edited, only revoked by the issuer with a reason, and the revocation is visible too.
+
+## Your profile
+
+You can publish a profile (display name and links) to the reputation contract. It is optional; your attestations count either way.
+
+## What raises it
+
+- Reports that get approved and paid.
+- Accurate severity and reproducible steps.
+- Proofs recorded on time for missions that require them.
+
+## What lowers it
+
+- Duplicate and low-effort reports, which are rejected and can get your stake slashed.
+- Lost disputes.
+- Moderation actions: a wallet that is banned or muted by the moderation registry cannot submit.
+
+## Leaderboard
+
+The leaderboard ranks hunters weekly and per season by paid work.

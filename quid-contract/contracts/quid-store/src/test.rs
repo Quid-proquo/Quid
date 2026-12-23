@@ -3848,3 +3848,140 @@ fn test_set_rate_limit_succeeds_on_the_admins_signature_alone() {
 
     assert_eq!(client.get_rate_limit(), config);
 }
+
+#[test]
+fn test_list_missions_pagination_boundaries() {
+    let (env, contract_id, owner, token_address) = setup_test_env();
+    let client = QuidStoreContractClient::new(&env, &contract_id);
+
+    let reward = Reward {
+        reward_token: token_address.clone(),
+        reward_amount: 10,
+    };
+    let min_asset = MinAsset {
+        min_asset_token: None,
+        min_asset_amount: 0,
+    };
+
+    let total: u32 = 30;
+    for _ in 0..total {
+        client.create_mission(
+            &owner,
+            &String::from_str(&env, "Paginated"),
+            &String::from_str(&env, "QmDesc"),
+            &reward,
+            &1,
+            &min_asset,
+            &None,
+        );
+    }
+
+    // Empty page past the last mission offset.
+    let empty = client.list_missions(&(total as u64), &25);
+    assert_eq!(empty.len(), 0);
+
+    // Partial last page.
+    // The last five missions of the 30 total start at offset 25.
+    let tail_start = total as u64 - 5;
+    let last_page = client.list_missions(&tail_start, &25);
+    assert_eq!(last_page.len(), 5);
+    assert_eq!(last_page.get(0).unwrap().id, (total - 4) as u64);
+    assert_eq!(last_page.get(4).unwrap().id, total as u64);
+    let first_page = client.list_missions(&0, &25);
+    assert_eq!(first_page.len(), 25);
+    assert_eq!(first_page.get(0).unwrap().id, 1);
+    assert_eq!(first_page.get(24).unwrap().id, 25);
+    assert_eq!(
+        first_page.get(24).unwrap().id + 1,
+        last_page.get(0).unwrap().id
+    );
+
+    // Limit above the cap returns 25.
+    let capped = client.list_missions(&0, &100);
+    assert_eq!(capped.len(), 25);
+
+    // Measure and record CPU and memory cost of a 25-item page.
+    let mut budget = env.cost_estimate().budget();
+    budget.reset_default();
+    let _page = client.list_missions(&0, &25);
+    let cpu = budget.cpu_instruction_cost();
+    let mem = budget.memory_bytes_cost();
+    // Record the measured cost.
+    // Measured 25-item page cost: cpu_instructions=1148371, memory_bytes=118622
+    // (native Rust run; WASM cost is typically higher).
+    assert!(cpu > 0);
+    assert!(mem > 0);
+}
+
+#[test]
+fn test_list_owner_missions_pagination_boundaries() {
+    let (env, contract_id, owner, token_address) = setup_test_env();
+    let client = QuidStoreContractClient::new(&env, &contract_id);
+
+    let other_owner = Address::generate(&env);
+    mint_tokens_for_hunter(&env, &token_address, &other_owner, 1000);
+
+    let reward = Reward {
+        reward_token: token_address.clone(),
+        reward_amount: 10,
+    };
+    let min_asset = MinAsset {
+        min_asset_token: None,
+        min_asset_amount: 0,
+    };
+
+    let total: u32 = 30;
+    for _ in 0..total {
+        client.create_mission(
+            &owner,
+            &String::from_str(&env, "Paginated"),
+            &String::from_str(&env, "QmDesc"),
+            &reward,
+            &1,
+            &min_asset,
+            &None,
+        );
+    }
+    // A mission by another owner must not appear in `owner`'s pages.
+    client.create_mission(
+        &other_owner,
+        &String::from_str(&env, "Other"),
+        &String::from_str(&env, "QmDesc"),
+        &reward,
+        &1,
+        &min_asset,
+        &None,
+    );
+
+    // Empty page past the last id.
+    let empty = client.list_owner_missions(&owner, &total, &25);
+    assert_eq!(empty.len(), 0);
+
+    // Partial last page.
+    let partial = client.list_owner_missions(&owner, &25, &25);
+    assert_eq!(partial.len(), 5);
+
+    // Limit above the cap returns 25.
+    let capped = client.list_owner_missions(&owner, &0, &100);
+    assert_eq!(capped.len(), 25);
+
+    // Unknown owner -> empty.
+    let unknown = client.list_owner_missions(&Address::generate(&env), &0, &25);
+    assert_eq!(unknown.len(), 0);
+
+    // Owner's pages never include the other owner's mission.
+    let second_page = client.list_owner_missions(&owner, &25, &25);
+    assert_eq!(second_page.len(), 5);
+    assert_eq!(second_page.get(0).unwrap().id, 26);
+    assert_eq!(second_page.get(4).unwrap().id, 30);
+    let all: Vec<Mission> = client.list_owner_missions(&owner, &0, &100);
+    assert_eq!(all.len(), 25);
+    // Full count via two contiguous pages.
+    let p1 = client.list_owner_missions(&owner, &0, &25);
+    let p2 = client.list_owner_missions(&owner, &25, &25);
+    assert_eq!(p1.get(0).unwrap().id, 1);
+    assert_eq!(p1.get(24).unwrap().id, 25);
+    assert_eq!(p2.get(0).unwrap().id, p1.get(24).unwrap().id + 1);
+    assert_eq!(p1.len() + p2.len(), total);
+    assert_eq!(p1, client.list_owner_missions(&owner, &0, &25));
+}

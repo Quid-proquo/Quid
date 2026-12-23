@@ -17,6 +17,7 @@ import { SaveDraftDto } from './dto/save-draft.dto';
 import { PublishDraftDto } from './dto/publish-draft.dto';
 import { AttachMissionDto } from './dto/attach-mission.dto';
 import { canTransition } from '../submissions/submission-status';
+import { AuditRequestContext, AuditService } from '../audit/audit.service';
 
 const missionListInclude = {
   owner: {
@@ -56,6 +57,7 @@ export class MissionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly audit: AuditService,
   ) {}
 
   async listPublicMissions(query: ListMissionsQueryDto): Promise<unknown> {
@@ -397,12 +399,15 @@ export class MissionsService {
     missionId: string,
     submissionId: string,
     ownerAddress: string,
+    context?: AuditRequestContext,
   ): Promise<unknown> {
     return this.reviewSubmission(
       missionId,
       submissionId,
       ownerAddress,
       SubmissionStatus.APPROVED,
+      undefined,
+      context,
     );
   }
 
@@ -411,6 +416,7 @@ export class MissionsService {
     submissionId: string,
     ownerAddress: string,
     reason?: string,
+    context?: AuditRequestContext,
   ): Promise<unknown> {
     return this.reviewSubmission(
       missionId,
@@ -418,6 +424,7 @@ export class MissionsService {
       ownerAddress,
       SubmissionStatus.REJECTED,
       reason,
+      context,
     );
   }
 
@@ -427,6 +434,7 @@ export class MissionsService {
     ownerAddress: string,
     status: SubmissionStatus,
     rejectionReason?: string,
+    context?: AuditRequestContext,
   ): Promise<unknown> {
     const mission = await this.prisma.mission.findUnique({
       where: { id: missionId },
@@ -480,6 +488,30 @@ export class MissionsService {
         `Submission ${submissionId} is no longer pending`,
       );
     }
+
+    await this.audit.record({
+      actor: ownerAddress,
+      action: status === SubmissionStatus.APPROVED ? 'approve' : 'reject',
+      targetType: 'submission',
+      targetId: submissionId,
+      before: {
+        id: submission.id,
+        missionId: submission.missionId,
+        hunterAddress: submission.hunterAddress,
+        status: submission.status,
+      },
+      after: {
+        id: submission.id,
+        missionId: submission.missionId,
+        hunterAddress: submission.hunterAddress,
+        status,
+        rejectionReason:
+          status === SubmissionStatus.REJECTED
+            ? rejectionReason?.trim() || null
+            : null,
+      },
+      context,
+    });
 
     // Issue #314: a rejection is the decision a hunter most wants to hear
     // about, so queue the alert here. `NotificationsService` never throws, and

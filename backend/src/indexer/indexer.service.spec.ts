@@ -195,7 +195,9 @@ describe('IndexerService (issue #314)', () => {
 
   describe('mission metadata update event', () => {
     it('updates mission title and description from mission:meta', async () => {
-      const tx: any = { mission: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) } };
+      const tx: any = {
+        mission: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      };
       jest.spyOn(service as any, 'decodeFields').mockReturnValue({
         mission_id: '42',
         title: 'New title',

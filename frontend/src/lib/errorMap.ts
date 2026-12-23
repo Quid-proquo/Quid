@@ -10,6 +10,10 @@
  * message using this module.
  */
 
+import { API_ERROR_CODES, type AnyApiErrorCode } from '@/lib/api/error-codes';
+import { isApiError } from '@/lib/api/errors';
+import { isApiUnreachableError } from '@/lib/api-network';
+
 export type QuidErrorCode =
   | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
   | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20
@@ -42,13 +46,13 @@ export const QUID_ERROR_MAP: Record<QuidErrorCode, QuidErrorInfo> = {
   /** MissionFull = 3 – capacity error */
   3: {
     title: 'Mission is full',
-    description: 'The maximum number of hunters has been reached for this quest. Try a different one.',
+    description: 'The maximum number of hunters has been reached for this mission. Try a different one.',
     retryable: false,
   },
   /** AlreadySubmitted = 4 */
   4: {
     title: 'Already submitted',
-    description: 'You have already submitted feedback for this quest. Each hunter may submit once.',
+    description: 'You have already submitted feedback for this mission. Each hunter may submit once.',
     retryable: false,
   },
   /** InsufficientFunds = 5 */
@@ -84,7 +88,7 @@ export const QUID_ERROR_MAP: Record<QuidErrorCode, QuidErrorInfo> = {
   /** MissionNotOpen = 10 – submit blocked because mission is PAUSED */
   10: {
     title: 'Mission is paused',
-    description: 'The founder has paused this quest. Submissions are temporarily blocked.',
+    description: 'The founder has paused this mission. Submissions are temporarily blocked.',
     retryable: false,
   },
   /** SubmissionNotFound = 11 */
@@ -138,7 +142,7 @@ export const QUID_ERROR_MAP: Record<QuidErrorCode, QuidErrorInfo> = {
   /** HunterBanned = 19 */
   19: {
     title: 'Hunter banned',
-    description: 'This wallet is banned or muted and cannot submit feedback to this quest.',
+    description: 'This wallet is banned or muted and cannot submit feedback to this mission.',
     retryable: false,
   },
   /** ModerationRegistryNotSet = 20 */
@@ -331,4 +335,83 @@ export function parseTipJarError(errorResult: unknown): QuidErrorInfo {
   if (!match) return fallback;
 
   return TIP_JAR_ERROR_MAP[parseInt(match[1], 10)] ?? fallback;
+}
+
+/**
+ * FE-091 – backend API error codes (BE-141) → user-facing messages.
+ * Every code in `API_ERROR_CODES` must have an entry; a unit test enforces it.
+ */
+export const API_ERROR_MESSAGES: Record<AnyApiErrorCode, QuidErrorInfo> = {
+  BAD_REQUEST: {
+    title: 'Request not accepted',
+    description: 'Something in the request was not valid. Check what you entered and try again.',
+    retryable: true,
+  },
+  UNAUTHORIZED: {
+    title: 'Please reconnect your wallet',
+    description: 'Your session has expired. Reconnect your wallet to continue.',
+    retryable: false,
+  },
+  FORBIDDEN: {
+    title: 'Not allowed',
+    description: 'Your wallet does not have permission to do this.',
+    retryable: false,
+  },
+  NOT_FOUND: {
+    title: 'Not found',
+    description: 'We could not find what you were looking for. It may have been removed.',
+    retryable: false,
+  },
+  CONFLICT: {
+    title: 'Already exists',
+    description: 'This conflicts with something that already exists. Refresh and try again.',
+    retryable: true,
+  },
+  RECORD_NOT_FOUND: {
+    title: 'Not found',
+    description: 'The record you asked for no longer exists.',
+    retryable: false,
+  },
+  VALIDATION_FAILED: {
+    title: 'Please check your input',
+    description: 'Some fields are missing or invalid. Fix them and try again.',
+    retryable: true,
+  },
+  INTERNAL_ERROR: {
+    title: 'Something went wrong on our side',
+    description: 'The server hit an unexpected problem. Please try again in a moment.',
+    retryable: true,
+  },
+  NETWORK_ERROR: {
+    title: 'Can’t reach Quid',
+    description: 'Check your connection. If it persists, the service may be temporarily down.',
+    retryable: true,
+  },
+  SESSION_EXPIRED: {
+    title: 'Please reconnect your wallet',
+    description: 'Your session has expired. Reconnect your wallet to continue.',
+    retryable: false,
+  },
+  UNKNOWN: {
+    title: 'Something went wrong',
+    description: 'An unexpected error occurred. Please try again.',
+    retryable: true,
+  },
+};
+
+/** Backend codes that have a message (all of them; checked by a test). */
+export const MAPPED_API_ERROR_CODES = API_ERROR_CODES.filter((code) => code in API_ERROR_MESSAGES);
+
+/** Resolve the code of any thrown value: ApiError, session expiry, network failure. */
+export function getErrorCode(error: unknown): AnyApiErrorCode {
+  if (isApiError(error)) return error.code;
+  if (error instanceof Error && error.name === 'ApiSessionExpiredError') return 'SESSION_EXPIRED';
+  if (isApiUnreachableError(error)) return 'NETWORK_ERROR';
+  return 'UNKNOWN';
+}
+
+/** User-facing message for any error. Never returns raw server text. */
+export function getApiErrorMessage(error: unknown): QuidErrorInfo & { code: AnyApiErrorCode } {
+  const code = getErrorCode(error);
+  return { code, ...API_ERROR_MESSAGES[code] };
 }

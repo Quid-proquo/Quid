@@ -29,14 +29,19 @@ describe('HunterService', () => {
     submission: { findMany: jest.Mock; findFirst: jest.Mock };
     cashout: { upsert: jest.Mock };
   };
+  let audit: { record: jest.Mock };
 
   beforeEach(() => {
     prisma = {
       submission: { findMany: jest.fn(), findFirst: jest.fn() },
       cashout: { upsert: jest.fn() },
     };
+    audit = { record: jest.fn().mockResolvedValue(undefined) };
 
-    service = new HunterService(prisma as unknown as PrismaService);
+    service = new HunterService(
+      prisma as unknown as PrismaService,
+      audit as never,
+    );
   });
 
   it('returns the hunter submissions newest first with their missions', async () => {
@@ -150,6 +155,14 @@ describe('HunterService', () => {
       },
       update: {},
     });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor: sampleSubmission.hunterAddress,
+        action: 'cashout.initiate',
+        targetType: 'cashout',
+        targetId: 'cashout-1',
+      }),
+    );
   });
 
   it('rejects claims for missing or unapproved submissions', async () => {

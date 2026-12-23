@@ -1,0 +1,42 @@
+# Create a mission
+
+A mission is a paid testing task. You describe what to test, set a reward per accepted report, and lock the full reward pool in the `quid-store` contract before anyone can submit.
+
+## Before you start
+
+- Install the [Freighter](https://freighter.app) wallet and switch it to the network Quid runs on (testnet during the beta).
+- Fund the wallet with the token you will pay in (XLM or USDC) plus a little XLM for fees.
+- Connect the wallet on Quid and choose the **Creator** role.
+
+## Fill in the mission wizard
+
+Open **Missions → Add new Mission**. The wizard has six steps:
+
+1. **Basics**: title, description and category. Be specific about the flow you want tested.
+2. **Eligibility**: optionally require hunters to hold a minimum balance of a token.
+3. **Tasks**: the concrete steps hunters should follow.
+4. **Rewards**: the reward per accepted submission and the number of hunters you will pay.
+5. **Schedule**: an optional deadline. After it passes, no new submissions are accepted.
+6. **Review**: check everything, then publish.
+
+Your progress is saved as a draft on the server, so you can close the wizard and come back.
+
+## What publishing does
+
+Publishing calls `create_mission` on `quid-store`. The contract transfers `reward × max participants` from your wallet into escrow. If a protocol fee is configured, it is charged on top of the escrow and forwarded to the fee vault, so the whole reward pool stays available to hunters.
+
+```text
+your debit = reward × max_participants + protocol fee
+escrow     = reward × max_participants
+```
+
+You sign one transaction in Freighter. When it confirms, the mission appears on the mission board.
+
+## After publishing
+
+- **Pause** stops new submissions without touching the escrow.
+- **Cancel** refunds the unused part of the escrow (slots nobody was paid for) and closes the mission.
+- When the deadline passes, anyone can call `expire_mission`, which refunds the unused escrow the same way.
+- Each payout releases one reward from escrow. When every slot is paid, the mission completes on its own.
+
+Next: [Proof-of-Test](/docs/proof-of-test) to require verified evidence before you pay.

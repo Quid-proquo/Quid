@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion, Variants } from "framer-moti
 import { useEffect, useMemo, useState } from "react";
 import SignUpButton from "@/components/auth/SignUpButton";
 import QuidLogo from "@/components/brand/QuidLogo";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
 const heroStats = [
   {
@@ -130,6 +131,10 @@ export default function HeroSection() {
                 Contact
               </motion.span>
             </div>
+          </div>
+
+          <div className="ml-auto mr-2 md:ml-0">
+            <ThemeToggle variant="compact" />
           </div>
 
           <SignUpButton
@@ -287,15 +292,9 @@ export default function HeroSection() {
               {heroStats.map((stat, idx) => (
                 <motion.div
                   key={stat.value}
-                  className="brutal-border brutal-shadow space-y-1 bg-card px-4 py-3"
-                  style={{
-                    backgroundColor:
-                      idx === 0
-                        ? "#FFE600"
-                        : idx === 1
-                          ? "#00E5FF"
-                          : "#B8FF00",
-                  }}
+                  className={`brutal-border brutal-shadow space-y-1 px-4 py-3 ${
+                    idx === 0 ? "bg-brutal-yellow" : idx === 1 ? "bg-brutal-cyan" : "bg-brutal-lime"
+                  }`}
                   variants={statVariants}
                 >
                   <p className="font-mono text-[28px] font-black leading-none">

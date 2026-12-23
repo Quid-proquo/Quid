@@ -7,7 +7,7 @@
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contract, contractclient, contractevent, contractimpl, contracttype, vec, Address, Env,
-    IntoVal, String, Symbol,
+    IntoVal, String, Symbol, Vec,
 };
 
 mod error;
@@ -316,6 +316,22 @@ impl QuidStoreContract {
         };
 
         Self::store_mission(&env, &mission);
+
+        // Owner index (SC-009): record this mission under its creator so
+        // `list_owner_missions` can paginate without an N-RPC loop.
+        let count_key = DataKey::OwnerMissionCount(owner.clone());
+        let mut owner_count: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
+        let index = owner_count;
+        owner_count = owner_count.saturating_add(1);
+        env.storage().persistent().set(&count_key, &owner_count);
+        env.storage()
+            .persistent()
+            .extend_ttl(&count_key, RECORD_TTL_LEDGERS, RECORD_TTL_LEDGERS);
+        let at_key = DataKey::OwnerMissionAt(owner.clone(), index);
+        env.storage().persistent().set(&at_key, &mission_id);
+        env.storage()
+            .persistent()
+            .extend_ttl(&at_key, RECORD_TTL_LEDGERS, RECORD_TTL_LEDGERS);
 
         if fee > 0 {
             let collector = Self::get_fee_collector(env.clone())?;
@@ -1095,6 +1111,59 @@ impl QuidStoreContract {
             .instance()
             .get(&DataKey::MissionCount)
             .unwrap_or(0)
+    }
+
+    /// Paginated read of every mission, oldest first, in pages of at most 25.
+    /// `start` is a 0-based offset into the global mission list.
+    pub fn list_missions(env: Env, start: u64, limit: u32) -> Vec<Mission> {
+        let cap = u64::from(limit.min(25));
+        let total = Self::get_mission_count(env.clone());
+        let mut result = Vec::new(&env);
+        let end = start.saturating_add(cap).min(total);
+        let mut offset = start;
+        while offset < end {
+            let mission_id = offset + 1;
+            if let Some(mission) = env
+                .storage()
+                .persistent()
+                .get::<_, Mission>(&DataKey::Mission(mission_id))
+            {
+                result.push_back(mission);
+            }
+            offset += 1;
+        }
+        result
+    }
+
+    /// Paginated read of a creator's missions, oldest first, in pages of at most 25.
+    /// `start` is a 0-based offset into that creator's owner index.
+    pub fn list_owner_missions(env: Env, owner: Address, start: u32, limit: u32) -> Vec<Mission> {
+        let cap: u32 = if limit == 0 { 0 } else { limit.min(25) };
+        let owner_count: u32 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::OwnerMissionCount(owner.clone()))
+            .unwrap_or(0);
+        let mut result = Vec::new(&env);
+        let mut i = start;
+        let end = start.saturating_add(cap).min(owner_count);
+        while i < end {
+            if let Some(mission_id) = env
+                .storage()
+                .persistent()
+                .get::<_, u64>(&DataKey::OwnerMissionAt(owner.clone(), i))
+            {
+                if let Some(mission) = env
+                    .storage()
+                    .persistent()
+                    .get::<_, Mission>(&DataKey::Mission(mission_id))
+                {
+                    result.push_back(mission);
+                }
+            }
+            i = i.saturating_add(1);
+        }
+        result
     }
 
     pub fn mission_exists(env: Env, mission_id: u64) -> bool {

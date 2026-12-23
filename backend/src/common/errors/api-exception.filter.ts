@@ -25,7 +25,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const req = ctx.getRequest<Request & { requestId?: string }>();
     const res = ctx.getResponse<Response>();
     const requestId =
-      req.requestId ?? (req.headers?.['x-request-id'] as string | undefined) ?? '';
+      req.requestId ??
+      (req.headers?.['x-request-id'] as string | undefined) ??
+      '';
 
     let status: number = HttpStatus.INTERNAL_SERVER_ERROR;
     let code: ErrorCode = ErrorCodes.INTERNAL_ERROR;

@@ -7,6 +7,7 @@ import {
   isIndexableMission,
 } from "@/lib/missions-api";
 import { getAbsoluteUrl } from "@/lib/site-url";
+import { SaveButton } from "@/features/missions/SaveButton";
 
 export const revalidate = 3600;
 
@@ -121,7 +122,10 @@ export default async function MissionDetailPage({ params }: MissionPageProps) {
         <p className="text-xs font-black uppercase tracking-widest text-brutal-pink">
           {mission.status} · {getMissionVisibility(mission)}
         </p>
-        <h1 className="mt-2 text-3xl font-black uppercase">{mission.title}</h1>
+        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+          <h1 className="text-3xl font-black uppercase">{mission.title}</h1>
+          <SaveButton missionId={mission.id} missionTitle={mission.title} />
+        </div>
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
           {mission.aiSummary || "No public summary has been provided for this mission."}
         </p>

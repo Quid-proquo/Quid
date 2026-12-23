@@ -201,6 +201,14 @@ export default function Footer() {
         >
           <motion.div variants={itemVariants}>
             <Link
+              href="/docs"
+              className="text-gray-600 hover:text-white transition-colors duration-300"
+            >
+              Docs
+            </Link>
+          </motion.div>
+          <motion.div variants={itemVariants}>
+            <Link
               href="/privacy"
               className="text-gray-600 hover:text-white transition-colors duration-300"
             >

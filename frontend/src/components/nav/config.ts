@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import { BiSolidWallet } from "react-icons/bi";
 import { RiBankLine, RiFileList3Line, RiFlagLine } from "react-icons/ri";
 import { TbLayoutDashboard } from "react-icons/tb";
-import { LuClipboardCheck, LuScale, LuShieldCheck } from "react-icons/lu";
+import { LuBookmark, LuClipboardCheck, LuScale, LuShieldCheck } from "react-icons/lu";
 import type { UpcomingFeatureId } from "@/lib/upcoming-features";
 
 export type NavIcon = ComponentType<{ size?: number }>;
@@ -40,12 +40,13 @@ export const HUNTER_NAV_ITEMS: readonly NavItem[] = [
   { href: "/hunter", label: "Dashboard", icon: TbLayoutDashboard },
   { href: "/hunter/mission-board", label: "Mission Board", icon: RiFileList3Line },
   { href: "/hunter/my-submissions", label: "My Submissions", icon: LuClipboardCheck },
+  { href: "/hunter/saved", label: "Saved", icon: LuBookmark },
   { href: "/hunter/wallet", label: "Wallet", icon: BiSolidWallet },
 ];
 
 export const CREATOR_NAV_ITEMS: readonly NavItem[] = [
   { href: "/creator", label: "Dashboard", icon: TbLayoutDashboard },
-  { href: "/creator/quests", label: "Missions", icon: RiFileList3Line },
+  { href: "/creator/missions", label: "Missions", icon: RiFileList3Line },
   { href: "/creator/milestones", label: "Milestones", icon: RiFlagLine },
   { href: "/creator/wallet", label: "Wallet", icon: BiSolidWallet },
 ];

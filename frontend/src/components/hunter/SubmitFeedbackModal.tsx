@@ -7,6 +7,7 @@ import { useWallet } from "@/context/WalletProvider";
 import ProofFileUpload from "@/components/hunter/ProofFileUpload";
 import { toast } from "@/context/ToastContext";
 import { parseQuidError } from "@/lib/errorMap";
+import { invalidateAfterSubmit, useQueryClient } from "@/lib/query/missions";
 import {
   AlertCircle,
   CheckCircle2,
@@ -19,7 +20,7 @@ import {
 interface SubmitFeedbackModalProps {
   isOpen: boolean;
   onClose: () => void;
-  quest: {
+  mission: {
     id: string | number;
     title: string;
     brand: string;
@@ -33,10 +34,11 @@ type SubmissionStep = "form" | "uploading_ipfs" | "signing_chain" | "success" | 
 export default function SubmitFeedbackModal({
   isOpen,
   onClose,
-  quest,
+  mission,
   onSuccess,
 }: SubmitFeedbackModalProps) {
   const { connected, publicKey, connect } = useWallet();
+  const queryClient = useQueryClient();
 
   const [feedbackText, setFeedbackText] = useState("");
   const [proofUrl, setProofUrl] = useState("");
@@ -193,9 +195,9 @@ export default function SubmitFeedbackModal({
     try {
       // Map string IDs to numeric/u64 mission ID
       const numericMissionId =
-        typeof quest.id === "number"
-          ? quest.id
-          : parseInt(quest.id.replace(/\D/g, "") || "1", 10);
+        typeof mission.id === "number"
+          ? mission.id
+          : parseInt(mission.id.replace(/\D/g, "") || "1", 10);
 
       const uploadResult = await uploadFeedbackToIpfs({
         missionId: numericMissionId,
@@ -204,9 +206,9 @@ export default function SubmitFeedbackModal({
         proofUrl: proofFileCid ? `ipfs://${proofFileCid}` : proofUrl,
         sentiment: sentiment / 5,
         metadata: {
-          questTitle: quest.title,
-          questBrand: quest.brand,
-          reward: quest.reward,
+          missionTitle: mission.title,
+          missionBrand: mission.brand,
+          reward: mission.reward,
           proofFileCid: proofFileCid ?? undefined,
         },
       });
@@ -234,9 +236,9 @@ export default function SubmitFeedbackModal({
 
     try {
       const numericMissionId =
-        typeof quest.id === "number"
-          ? quest.id
-          : parseInt(quest.id.replace(/\D/g, "") || "1", 10);
+        typeof mission.id === "number"
+          ? mission.id
+          : parseInt(mission.id.replace(/\D/g, "") || "1", 10);
 
       const txReceipt = await submitFeedbackToContract({
         missionId: numericMissionId,
@@ -251,6 +253,8 @@ export default function SubmitFeedbackModal({
         id: "feedback-submit",
         description: `Tx: ${txReceipt.txHash.slice(0, 18)}... (1 XLM stake locked)`,
       });
+      // FE-085: the hunter's submission list and mission counts changed.
+      void invalidateAfterSubmit(queryClient, String(mission.id));
       onSuccess?.(txReceipt);
     } catch (chainErr: unknown) {
       const quidErr = parseQuidError(chainErr);
@@ -290,10 +294,10 @@ export default function SubmitFeedbackModal({
               Submit Feedback & Proof
             </span>
             <h2 id={titleId} className="mt-1 text-xl font-bold text-foreground">
-              {quest.title}
+              {mission.title}
             </h2>
             <p id={descriptionId} className="text-sm text-muted-foreground">
-              Reward: <span className="font-semibold text-foreground">{quest.reward}</span> • {quest.brand}
+              Reward: <span className="font-semibold text-foreground">{mission.reward}</span> • {mission.brand}
             </p>
           </div>
           <button

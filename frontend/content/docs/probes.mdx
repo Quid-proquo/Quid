@@ -1,0 +1,21 @@
+# Probes
+
+Probes are automated checks that watch your dApp while hunters test it. They are **not available yet**; this page describes the plan so you can prepare, and what you can use today.
+
+## The idea
+
+A probe is a small check you register for a mission, such as "the swap page returns HTTP 200" or "contract `X` emitted event `Y` within five minutes of the hunter's transaction". When a hunter submits, probe results are attached to the report, so you can tell a real bug from a flaky environment.
+
+## What works today
+
+- **Proof-of-Test** already gives on-chain evidence that a hunter transacted. See [Proof-of-Test](/docs/proof-of-test).
+- **Webhooks** notify your systems when submissions arrive, so you can run your own checks and comment on the report. See [Webhooks](/docs/webhooks).
+- **Structured reports** include the hunter's environment (device, browser, wallet) and an optional linked transaction hash you can inspect.
+
+## Preparing for probes
+
+- Keep a health endpoint for each environment you open to testers.
+- Make the contract events you care about stable and documented.
+- Decide which failures should block a payout and which are informational.
+
+We will update this page when probes ship.

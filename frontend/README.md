@@ -27,7 +27,7 @@ Next.js app for the Quid feedback marketplace: landing page, Freighter onboardin
 | Submit feedback → IPFS → `submit_feedback` | Not wired |
 | Approve → `payout_participant` | Stub / console only |
 | Backend API integration | Not connected |
-| Replace mock quest data | Still hardcoded in several features |
+| Replace mock mission data | Still hardcoded in several features |
 
 Priority work for contributors: wire Freighter signing to `quid-store`, then replace mocks with backend/indexer data.
 
@@ -91,8 +91,8 @@ npm run type-check
 | `/connect-wallet` | Freighter onboarding |
 | `/account-type` | Creator vs hunter |
 | `/creator` | Creator dashboard |
-| `/creator/quests` | Quest list |
-| `/creator/quests/[questId]` | Quest detail / review UI |
+| `/creator/missions` | Mission list (`/creator/quests/*` redirects here with 308) |
+| `/creator/missions/[missionId]` | Mission detail / review UI |
 | `/creator/wallet` | Balances + Horizon history |
 | `/hunter` | Hunter dashboard |
 | `/hunter/mission-board` | Mission board (placeholder) |

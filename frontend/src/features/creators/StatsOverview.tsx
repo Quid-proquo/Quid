@@ -25,7 +25,7 @@ interface StatsOverviewProps {
   averageReportQuality: number | null;
   verifiedTestRate: VerifiedTestRate | null;
   submissionDataComplete?: boolean;
-  onCreateQuest: () => void;
+  onCreateMission: () => void;
 }
 
 type StatCard = {
@@ -55,7 +55,7 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({
   averageReportQuality,
   verifiedTestRate,
   submissionDataComplete = true,
-  onCreateQuest,
+  onCreateMission,
 }) => {
   const stats: StatCard[] = [
     {
@@ -74,7 +74,7 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({
         ? "Pending reports across your current mission set."
         : "Some mission reports could not be loaded, so this count may be incomplete.",
       bg: "bg-brutal-cyan",
-      href: "/creator/quests",
+      href: "/creator/missions",
       ariaLabel: `${awaitingReview} reports awaiting review. Open the review queue.`,
     },
     {
@@ -191,7 +191,7 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({
           <div className="flex flex-col gap-3">
             <button
               type="button"
-              onClick={onCreateQuest}
+              onClick={onCreateMission}
               aria-label="Create a new mission"
               className={`${brutalBtnPrimary} flex w-full items-center justify-center gap-2 px-6 py-3 text-base`}
             >
@@ -199,7 +199,7 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({
               New mission
             </button>
             <Link
-              href="/creator/quests"
+              href="/creator/missions"
               aria-label="Open the review queue"
               className={`${brutalBtnSecondary} flex w-full items-center justify-center gap-2 px-6 py-3 text-base`}
             >

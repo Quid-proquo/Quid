@@ -48,7 +48,14 @@ describe('MissionsService publish and attach', () => {
         update: jest.fn(),
       },
     };
-    service = new MissionsService(prisma as unknown as PrismaService);
+    service = new MissionsService(
+      prisma as unknown as PrismaService,
+      {
+        notifySubmissionPaid: jest.fn(),
+        notifySubmissionRejected: jest.fn(),
+      } as never,
+      { record: jest.fn().mockResolvedValue(undefined) } as never,
+    );
   });
 
   it('publishes an owned draft and stores its on-chain link atomically', async () => {
