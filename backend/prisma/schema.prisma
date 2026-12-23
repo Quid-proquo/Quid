@@ -9,6 +9,7 @@ datasource db {
 enum UserRole {
   EARNER
   CREATOR
+  ADMIN
 }
 
 enum MissionStatus {
@@ -108,6 +109,8 @@ model Mission {
   /// Decimal u64 mission id returned by `create_mission`, stored as text to
   /// preserve precision. NULL until the creator publishes the mission on-chain.
   onChainId         String?       @unique @map("on_chain_id")
+  publishTxHash     String?       @map("publish_tx_hash")
+  publishStartedAt  DateTime?     @map("publish_started_at")
   indexedFromChain  Boolean       @default(false) @map("indexed_from_chain")
   createdAt         DateTime      @default(now()) @map("created_at")
   updatedAt         DateTime      @updatedAt @map("updated_at")
@@ -127,6 +130,8 @@ model MissionDraft {
   data               Json      @map("data")
   publishedAt        DateTime? @map("published_at")
   publishedMissionId String?   @unique @map("published_mission_id")
+  publishTxHash      String?   @map("publish_tx_hash")
+  publishStartedAt   DateTime? @map("publish_started_at")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
@@ -221,12 +226,42 @@ model Anchor {
   countries     String[]  @map("countries")
   assets        Json?     @map("assets")
   info          Json?     @map("info")
+  priority      Int       @default(0) @map("priority")
+  enabled       Boolean   @default(true) @map("enabled")
+  notes         String?   @map("notes")
+  failureCount  Int       @default(0) @map("failure_count")
   lastCheckedAt DateTime? @map("last_checked_at")
   healthy       Boolean   @default(false) @map("healthy")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   @@map("anchors")
+}
+
+model AnchorSession {
+  id           String   @id @default(uuid()) @map("id")
+  userAddress  String   @map("user_address")
+  domain       String   @map("domain")
+  jwtEncrypted String   @map("jwt_encrypted")
+  expiresAt    DateTime @map("expires_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([userAddress, domain])
+  @@index([domain])
+  @@map("anchor_sessions")
+}
+
+model ReconcileRun {
+  id             String   @id @default(uuid()) @map("id")
+  startedAt      DateTime @default(now()) @map("started_at")
+  finishedAt     DateTime? @map("finished_at")
+  missionsScanned Int     @default(0) @map("missions_scanned")
+  reads           Int     @default(0) @map("reads")
+  repairs         Int     @default(0) @map("repairs")
+  errors          Int     @default(0) @map("errors")
+
+  @@map("reconcile_runs")
 }
 
 /// BE-085: creator webhook subscriptions
@@ -305,6 +340,7 @@ model Cashout {
   amount        Decimal       @map("amount") @db.Decimal(39, 0)
   asset         String        @default("XLM") @map("asset")
   status        CashoutStatus @default(PENDING) @map("status")
+  anchorDomain  String?       @map("anchor_domain")
   txHash        String?       @unique @map("tx_hash")
   createdAt     DateTime      @default(now()) @map("created_at")
   updatedAt     DateTime      @updatedAt @map("updated_at")
