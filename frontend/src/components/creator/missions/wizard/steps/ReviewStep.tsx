@@ -1,5 +1,6 @@
 import Image from "next/image";
 import stellarIcon from "../../../../../../public/mission-detail/stellar-icon.png";
+import TestPlanView from "@/features/missions/TestPlanView";
 import { rewardCalculations, type MissionWizardData } from "../types";
 
 export default function ReviewStep({ data }: { data: MissionWizardData }) {
@@ -83,6 +84,11 @@ export default function ReviewStep({ data }: { data: MissionWizardData }) {
             </div>
           </div>
         </div>
+      </div>
+
+      <div className=" border border-foreground/30 bg-card/60 p-4">
+        <p className="mb-3 text-sm font-semibold text-foreground">Test plan</p>
+        <TestPlanView testPlan={data.testPlan} />
       </div>
 
       <div className=" border border-foreground/30 bg-card/60 p-4">

@@ -33,6 +33,21 @@ export interface RewardsData {
   numberOfWinners: number;
 }
 
+export type TestPlanNetwork = "mainnet" | "testnet" | "futurenet";
+
+export interface TestPlanStep {
+  id: string;
+  action: string;
+  expectedResult: string;
+}
+
+export interface TestPlanData {
+  appUrl: string;
+  contractAddress: string;
+  network: TestPlanNetwork;
+  steps: TestPlanStep[];
+}
+
 export interface ScheduleData {
   publishOption: "immediately" | "scheduled";
   startDateTime: string;
@@ -56,6 +71,7 @@ export interface MissionWizardData {
   basics: BasicsData;
   eligibility: EligibilityData;
   tasks: TaskBlock[];
+  testPlan: TestPlanData;
   proof: ProofRequirementData;
   rewards: RewardsData;
   schedule: ScheduleData;
@@ -96,6 +112,29 @@ export function createTaskBlock(overrides: Partial<TaskBlock> = {}): TaskBlock {
   };
 }
 
+let testPlanStepIdCounter = 0;
+export function createTestPlanStep(
+  overrides: Partial<TestPlanStep> = {},
+): TestPlanStep {
+  testPlanStepIdCounter += 1;
+  return {
+    id: `test-plan-step-${Date.now()}-${testPlanStepIdCounter}`,
+    action: "",
+    expectedResult: "",
+    ...overrides,
+  };
+}
+
+export const TEST_PLAN_MAX_STEPS = 30;
+
+export function isTestPlanValid(testPlan: TestPlanData): boolean {
+  return (
+    testPlan.appUrl.trim().length > 0 &&
+    testPlan.steps.length > 0 &&
+    testPlan.steps.every((step) => step.action.trim().length > 0)
+  );
+}
+
 export function createDefaultWizardData(
   network: ProofNetwork = "testnet",
 ): MissionWizardData {
@@ -122,6 +161,12 @@ export function createDefaultWizardData(
       createTaskBlock({ responseType: "paragraph" }),
       createTaskBlock({ responseType: "upload" }),
     ],
+    testPlan: {
+      appUrl: "",
+      contractAddress: "",
+      network: "testnet",
+      steps: [createTestPlanStep()],
+    },
     proof: {
       required: false,
       network,

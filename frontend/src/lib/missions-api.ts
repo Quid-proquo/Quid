@@ -1,4 +1,5 @@
 import { getApiBaseUrl } from "@/lib/api-base";
+import type { MissionWizardData } from "@/components/creator/missions/wizard/types";
 import { toApiError } from "@/lib/api/errors";
 
 /**
@@ -47,6 +48,19 @@ export function getMissionVisibility(mission: PublicMission): MissionVisibility 
 export function isIndexableMission(mission: PublicMission): boolean {
   if (getMissionVisibility(mission) !== "public") return false;
   return ["OPEN", "STARTED", "COMPLETED"].includes(mission.status);
+}
+
+/**
+ * Issue #495: the wizard stores its full `MissionWizardData` under
+ * `metadata.mission` (see MissionWizard.tsx). Pulled out here so the mission
+ * detail page can render the test plan, eligibility and schedule it wrote.
+ */
+export function getMissionWizardData(mission: PublicMission): MissionWizardData | null {
+  const metadata = mission.metadata;
+  if (typeof metadata !== "object" || metadata === null) return null;
+  const wizardData = (metadata as Record<string, unknown>).mission;
+  if (typeof wizardData !== "object" || wizardData === null) return null;
+  return wizardData as MissionWizardData;
 }
 
 export async function fetchPublicMission(id: string): Promise<PublicMission | null> {

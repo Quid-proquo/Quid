@@ -3,9 +3,10 @@
 import { useEffect } from "react";
 import Image from "next/image";
 import { X } from "lucide-react";
+import TestPlanView from "@/features/missions/TestPlanView";
 import { formatDateTime, rewardCalculations, type MissionWizardData } from "./types";
 
-export default function ParticipantPreviewModal({
+export default function HunterPreviewModal({
   data,
   onClose,
 }: {
@@ -85,23 +86,7 @@ export default function ParticipantPreviewModal({
           <p className="mb-3 text-sm font-semibold text-foreground">
             What you&apos;ll do
           </p>
-          <ol className="flex flex-col gap-3">
-            {data.tasks.map((task, index) => (
-              <li key={task.id} className="flex gap-3">
-                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-brutal-violet/20 text-xs font-semibold text-foreground">
-                  {index + 1}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm text-foreground">
-                    {task.title || "Untitled task"}
-                  </p>
-                  {task.instruction ? (
-                    <p className="text-xs text-muted-foreground">{task.instruction}</p>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ol>
+          <TestPlanView testPlan={data.testPlan} />
         </div>
       </div>
     </div>
