@@ -34,7 +34,9 @@ export function validateConfig(env: Raw = process.env): AppConfig {
   const portRaw = get('PORT') ?? '3001';
   const port = Number(portRaw);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    problems.push(`PORT must be an integer between 1 and 65535 (got "${portRaw}")`);
+    problems.push(
+      `PORT must be an integer between 1 and 65535 (got "${portRaw}")`,
+    );
   }
 
   const required = (k: string, onlyProd = false): string => {

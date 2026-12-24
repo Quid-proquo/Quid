@@ -3,7 +3,9 @@ import { rpc } from '@stellar/stellar-sdk';
 import { SorobanRpcService } from './soroban-rpc.service';
 
 jest.mock('@stellar/stellar-sdk', () => {
-  const actual = jest.requireActual<typeof import('@stellar/stellar-sdk')>('@stellar/stellar-sdk');
+  const actual = jest.requireActual<typeof import('@stellar/stellar-sdk')>(
+    '@stellar/stellar-sdk',
+  );
   return {
     ...actual,
     rpc: {
@@ -14,8 +16,18 @@ jest.mock('@stellar/stellar-sdk', () => {
 });
 
 describe('SorobanRpcService', () => {
-  const config = { get: jest.fn((key: string) => (key === 'RPC_MAX_CONCURRENCY' ? '2' : undefined)) } as unknown as ConfigService;
-  let server: { getEvents: jest.Mock; getTransaction: jest.Mock; getLedgerEntries: jest.Mock; simulateTransaction: jest.Mock; getLatestLedger: jest.Mock };
+  const config = {
+    get: jest.fn((key: string) =>
+      key === 'RPC_MAX_CONCURRENCY' ? '2' : undefined,
+    ),
+  } as unknown as ConfigService;
+  let server: {
+    getEvents: jest.Mock;
+    getTransaction: jest.Mock;
+    getLedgerEntries: jest.Mock;
+    simulateTransaction: jest.Mock;
+    getLatestLedger: jest.Mock;
+  };
 
   beforeEach(() => {
     jest.useFakeTimers();
@@ -36,7 +48,9 @@ describe('SorobanRpcService', () => {
 
   it('retries a 503 and does not retry a 400', async () => {
     server.getLatestLedger
-      .mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 503 }))
+      .mockRejectedValueOnce(
+        Object.assign(new Error('unavailable'), { status: 503 }),
+      )
       .mockResolvedValueOnce({ sequence: 123 } as any);
     const service = new SorobanRpcService(config);
 
@@ -45,8 +59,12 @@ describe('SorobanRpcService', () => {
     await expect(pending).resolves.toEqual({ sequence: 123 });
     expect(server.getLatestLedger).toHaveBeenCalledTimes(2);
 
-    server.getTransaction.mockRejectedValueOnce(Object.assign(new Error('bad request'), { status: 400 }));
-    await expect(service.getTransaction('tx')).rejects.toMatchObject({ message: 'bad request' });
+    server.getTransaction.mockRejectedValueOnce(
+      Object.assign(new Error('bad request'), { status: 400 }),
+    );
+    await expect(service.getTransaction('tx')).rejects.toMatchObject({
+      message: 'bad request',
+    });
     expect(server.getTransaction).toHaveBeenCalledTimes(1);
   });
 

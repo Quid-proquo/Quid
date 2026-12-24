@@ -57,11 +57,22 @@ export interface ScheduleData {
   autoCloseWhenFull: boolean;
 }
 
+export type ProofNetwork = "testnet" | "mainnet";
+
+export interface ProofRequirementData {
+  required: boolean;
+  network: ProofNetwork;
+  targetContract: string;
+  functions: string[];
+  minimumCallCount: number;
+}
+
 export interface MissionWizardData {
   basics: BasicsData;
   eligibility: EligibilityData;
   tasks: TaskBlock[];
   testPlan: TestPlanData;
+  proof: ProofRequirementData;
   rewards: RewardsData;
   schedule: ScheduleData;
 }
@@ -70,6 +81,7 @@ export type WizardStepKey =
   | "basics"
   | "eligibility"
   | "tasks"
+  | "proof"
   | "rewards"
   | "schedule"
   | "review";
@@ -78,6 +90,7 @@ export const WIZARD_STEPS: { key: WizardStepKey; label: string }[] = [
   { key: "basics", label: "Basics" },
   { key: "eligibility", label: "Eligibility" },
   { key: "tasks", label: "Tasks" },
+  { key: "proof", label: "Proof-of-Test" },
   { key: "rewards", label: "Rewards" },
   { key: "schedule", label: "Schedule" },
   { key: "review", label: "Review & publish" },
@@ -122,7 +135,9 @@ export function isTestPlanValid(testPlan: TestPlanData): boolean {
   );
 }
 
-export function createDefaultWizardData(): MissionWizardData {
+export function createDefaultWizardData(
+  network: ProofNetwork = "testnet",
+): MissionWizardData {
   const now = new Date();
   const inOneWeek = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
@@ -151,6 +166,13 @@ export function createDefaultWizardData(): MissionWizardData {
       contractAddress: "",
       network: "testnet",
       steps: [createTestPlanStep()],
+    },
+    proof: {
+      required: false,
+      network,
+      targetContract: "",
+      functions: [],
+      minimumCallCount: 1,
     },
     rewards: {
       rewardMethod: "Selected winners",
