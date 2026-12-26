@@ -325,7 +325,6 @@ model Anchor {
   failureCount  Int       @default(0) @map("failure_count")
   lastCheckedAt DateTime? @map("last_checked_at")
   healthy       Boolean   @default(false) @map("healthy")
-  enabled       Boolean   @default(true) @map("enabled")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
@@ -356,6 +355,7 @@ model ReconcileRun {
   errors          Int     @default(0) @map("errors")
 
   @@map("reconcile_runs")
+}
 /// Audit log: immutable record of every admin or creator action.
 model AuditEntry {
   id         String   @id @default(uuid()) @map("id")
