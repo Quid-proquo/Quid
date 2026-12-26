@@ -117,3 +117,14 @@ returned.
 
 Persistent mission, submission, and hunter-stake records have their TTL extended
 on each write/update. Stake records are removed after payout or slash.
+
+## Periodic chain reconciliation
+
+`SubmissionReconcileService` runs every 10 minutes. It selects missions in
+`OPEN`, `STARTED`, or `PAUSED` status that have an on-chain ID, and reads the
+`quid-store::get_submission` result for each DB-known hunter.
+
+Reads are unsigned Soroban simulations and are capped per run by
+`RECONCILE_MAX_READS` (default `500`). A differing status is repaired with the
+chain status, and each repair is logged as `before -> after`. Counts and timing
+are stored in `reconcile_runs` for observability.
