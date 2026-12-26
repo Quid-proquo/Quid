@@ -1,23 +1,22 @@
-ALTER TYPE "UserRole" ADD VALUE 'ADMIN';
+ALTER TYPE "UserRole" ADD VALUE IF NOT EXISTS 'ADMIN';
 
 ALTER TABLE "missions"
-ADD COLUMN "publish_tx_hash" TEXT,
-ADD COLUMN "publish_started_at" TIMESTAMP(3);
+ADD COLUMN IF NOT EXISTS "publish_tx_hash" TEXT,
+ADD COLUMN IF NOT EXISTS "publish_started_at" TIMESTAMP(3);
 
 ALTER TABLE "mission_drafts"
-ADD COLUMN "publish_tx_hash" TEXT,
-ADD COLUMN "publish_started_at" TIMESTAMP(3);
+ADD COLUMN IF NOT EXISTS "publish_tx_hash" TEXT,
+ADD COLUMN IF NOT EXISTS "publish_started_at" TIMESTAMP(3);
 
 ALTER TABLE "cashouts"
-ADD COLUMN "anchor_domain" TEXT;
+ADD COLUMN IF NOT EXISTS "anchor_domain" TEXT;
 
 ALTER TABLE "anchors"
-ADD COLUMN "priority" INTEGER NOT NULL DEFAULT 0,
-ADD COLUMN "enabled" BOOLEAN NOT NULL DEFAULT true,
-ADD COLUMN "notes" TEXT,
-ADD COLUMN "failure_count" INTEGER NOT NULL DEFAULT 0;
+ADD COLUMN IF NOT EXISTS "priority" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN IF NOT EXISTS "notes" TEXT,
+ADD COLUMN IF NOT EXISTS "failure_count" INTEGER NOT NULL DEFAULT 0;
 
-CREATE TABLE "anchor_sessions" (
+CREATE TABLE IF NOT EXISTS "anchor_sessions" (
     "id" TEXT NOT NULL,
     "user_address" TEXT NOT NULL,
     "domain" TEXT NOT NULL,
@@ -29,11 +28,11 @@ CREATE TABLE "anchor_sessions" (
     CONSTRAINT "anchor_sessions_pkey" PRIMARY KEY ("id")
 );
 
-CREATE UNIQUE INDEX "anchor_sessions_user_address_domain_key"
+CREATE UNIQUE INDEX IF NOT EXISTS "anchor_sessions_user_address_domain_key"
 ON "anchor_sessions"("user_address", "domain");
-CREATE INDEX "anchor_sessions_domain_idx" ON "anchor_sessions"("domain");
+CREATE INDEX IF NOT EXISTS "anchor_sessions_domain_idx" ON "anchor_sessions"("domain");
 
-CREATE TABLE "reconcile_runs" (
+CREATE TABLE IF NOT EXISTS "reconcile_runs" (
     "id" TEXT NOT NULL,
     "started_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "finished_at" TIMESTAMP(3),
