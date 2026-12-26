@@ -11,6 +11,11 @@ import {
 import { Prisma } from '@prisma/client';
 
 export class PublishDraftDto {
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-fA-F0-9]{64}$/)
+  publishTxHash?: string;
+
   @IsString()
   @Matches(/^(0|[1-9]\d{0,19})$/)
   onChainId: string = '';
