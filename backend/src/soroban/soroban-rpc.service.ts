@@ -39,9 +39,13 @@ export class SorobanRpcService {
   private readonly defaultNetwork: NetworkId;
 
   constructor(private readonly config: ConfigService) {
+    const configured = Number(
+      this.config.get<string>('RPC_MAX_CONCURRENCY') ?? DEFAULT_MAX_CONCURRENCY,
+    );
     this.maxConcurrency =
-      Number(this.config.get<string>('RPC_MAX_CONCURRENCY')) ||
-      DEFAULT_MAX_CONCURRENCY;
+      Number.isFinite(configured) && configured > 0
+        ? Math.floor(configured)
+        : DEFAULT_MAX_CONCURRENCY;
     this.networks = loadNetworkConfigs(process.env);
     this.defaultNetwork = this.networks.has('testnet')
       ? 'testnet'
@@ -95,6 +99,22 @@ export class SorobanRpcService {
     return this.withClient(client, () => client.server.getEvents(request));
   }
 
+  async getLedgerEntries(
+    ...args: Parameters<RpcServer['getLedgerEntries']>
+  ): Promise<unknown> {
+    return this.forNetwork(this.defaultNetwork).getLedgerEntries(...args);
+  }
+
+  async simulateTransaction(
+    ...args: Parameters<RpcServer['simulateTransaction']>
+  ): Promise<Awaited<ReturnType<RpcServer['simulateTransaction']>>> {
+    const cfg = requireNetwork(this.networks, String(this.defaultNetwork));
+    const client = this.clients.get(cfg.id)!;
+    return this.withClient(client, () =>
+      client.server.simulateTransaction(...args),
+    );
+  }
+
   async getLatestLedger(): Promise<unknown> {
     const cfg = requireNetwork(this.networks, String(this.defaultNetwork));
     const client = this.clients.get(cfg.id)!;
@@ -120,23 +140,48 @@ export class SorobanRpcService {
         return await fn();
       } catch (err) {
         last = err;
-        const status = (err as { status?: number })?.status;
-        if (status === 404) throw new RpcNotFoundError(String(err));
-        if (status === 400) throw err;
-        if (status === 429) {
-          if (attempt === MAX_RETRIES)
-            throw new RpcRateLimitedError(String(err));
-        } else if (status === 503) {
-          if (attempt === MAX_RETRIES)
-            throw new RpcUnavailableError(String(err));
-          continue;
-        } else if (attempt === MAX_RETRIES) {
-          throw new RpcUnavailableError(String(err));
+        const mapped = this.mapError(err);
+        if (mapped instanceof RpcNotFoundError || this.isNonRetryable4xx(err)) {
+          throw mapped;
         }
+        if (attempt === MAX_RETRIES) throw mapped;
         await new Promise((r) => setTimeout(r, 50 * 2 ** attempt));
       }
     }
-    throw new RpcUnavailableError(String(last));
+    throw this.mapError(last);
+  }
+
+  private isNonRetryable4xx(error: unknown): boolean {
+    const status = this.getStatus(error);
+    return (
+      status !== undefined && status >= 400 && status < 500 && status !== 429
+    );
+  }
+
+  private getStatus(error: unknown): number | undefined {
+    if (!error || typeof error !== 'object') return undefined;
+    const anyErr = error as {
+      status?: number;
+      response?: { status?: number };
+      code?: number;
+    };
+    return (
+      anyErr.status ??
+      anyErr.response?.status ??
+      (typeof anyErr.code === 'number' ? anyErr.code : undefined)
+    );
+  }
+
+  private mapError(error: unknown): Error {
+    const status = this.getStatus(error);
+    const message = error instanceof Error ? error.message : String(error);
+    if (status === 404) return new RpcNotFoundError(message, error);
+    if (status === 429) return new RpcRateLimitedError(message, error);
+    if (status !== undefined && status >= 400 && status < 500)
+      return error instanceof Error ? error : new Error(message);
+    if (status !== undefined && status >= 500)
+      return new RpcUnavailableError(message, error);
+    return new RpcUnavailableError(message, error);
   }
 
   private acquire(client: {

@@ -221,6 +221,12 @@ export class MissionsService {
           minAssetToken: dto.minAssetToken ?? null,
           minAssetAmount: new Prisma.Decimal(dto.minAssetAmount ?? '0'),
           expiresAt: dto.expiresAt ?? null,
+          ...(dto.publishTxHash
+            ? {
+                publishTxHash: dto.publishTxHash.toLowerCase(),
+                publishStartedAt: new Date(),
+              }
+            : {}),
         };
 
         const mission = existingMission
@@ -237,6 +243,12 @@ export class MissionsService {
           data: {
             publishedAt: new Date(),
             publishedMissionId: mission.id,
+            ...(dto.publishTxHash
+              ? {
+                  publishTxHash: dto.publishTxHash.toLowerCase(),
+                  publishStartedAt: new Date(),
+                }
+              : {}),
           },
         });
 
@@ -259,6 +271,46 @@ export class MissionsService {
       }
       throw error;
     }
+  }
+
+  async retryPublish(
+    draftId: string,
+    ownerAddress: string,
+  ): Promise<Prisma.MissionDraftGetPayload<null>> {
+    const draft = await this.prisma.missionDraft.findUnique({
+      where: { id: draftId },
+    });
+    if (!draft)
+      throw new NotFoundException(`Mission draft ${draftId} not found`);
+    if (draft.ownerAddress !== ownerAddress) {
+      throw new ForbiddenException(
+        'You are not authorized to retry this mission draft',
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      if (draft.publishedMissionId) {
+        const mission = await tx.mission.findUnique({
+          where: { id: draft.publishedMissionId },
+        });
+        if (mission && !mission.onChainId) {
+          await tx.mission.delete({ where: { id: mission.id } });
+        } else if (mission?.onChainId) {
+          throw new ConflictException(
+            `Mission draft ${draftId} is already published`,
+          );
+        }
+      }
+      return tx.missionDraft.update({
+        where: { id: draftId },
+        data: {
+          publishedAt: null,
+          publishedMissionId: null,
+          publishTxHash: null,
+          publishStartedAt: null,
+        },
+      });
+    });
   }
 
   async attachMission(

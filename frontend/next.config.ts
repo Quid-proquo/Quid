@@ -31,6 +31,9 @@ const contentSecurityPolicy = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  turbopack: {
+    root: process.cwd(),
+  },
   images: {
     // The multi-service vercel.json setup doesn't serve /_next/image (it 404s),
     // so serve files from /public directly instead of through the optimizer.

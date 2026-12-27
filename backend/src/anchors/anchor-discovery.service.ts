@@ -28,6 +28,7 @@ export class AnchorDiscoveryService {
   }): Promise<Record<string, unknown>[]> {
     const anchors = (await (this.prisma as any).anchor.findMany({
       where: { healthy: true, enabled: true },
+      orderBy: [{ priority: 'desc' }, { domain: 'asc' }],
     })) as Record<string, unknown>[];
     return anchors.filter((a) => {
       const countries = a.countries;

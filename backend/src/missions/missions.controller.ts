@@ -119,6 +119,15 @@ export class MissionsController {
     return this.missionsService.saveDraft(req.user.address, dto);
   }
 
+  @Post('drafts/:draftId/retry-publish')
+  @UseGuards(JwtAuthGuard)
+  retryPublish(
+    @Param('draftId') draftId: string,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<Prisma.MissionDraftGetPayload<null>> {
+    return this.missionsService.retryPublish(draftId, req.user.address);
+  }
+
   @Post('drafts/:draftId/publish')
   @UseGuards(JwtAuthGuard)
   publishDraft(

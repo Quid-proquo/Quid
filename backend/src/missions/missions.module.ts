@@ -6,6 +6,8 @@ import { MissionsService } from './missions.service';
 import { SubmissionsController } from '../submissions/submissions.controller';
 import { SubmissionSyncService } from '../submissions/submission-sync.service';
 import { ReportsModule } from '../reports/reports.module';
+import { SubmissionReconcileService } from '../submissions/submission-reconcile.service';
+import { DraftReconcileService } from './draft-reconcile.service';
 import { SavedMissionsController } from './saved.controller';
 import { SavedMissionsService } from './saved-missions.service';
 
@@ -16,6 +18,12 @@ import { SavedMissionsService } from './saved-missions.service';
     SubmissionsController,
     SavedMissionsController,
   ],
-  providers: [MissionsService, SubmissionSyncService, SavedMissionsService],
+  providers: [
+    MissionsService,
+    SubmissionSyncService,
+    SubmissionReconcileService,
+    DraftReconcileService,
+    SavedMissionsService,
+  ],
 })
 export class MissionsModule {}
