@@ -9,6 +9,15 @@ pub enum ProofSource {
 }
 
 #[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProofStatus {
+    Pending,
+    Valid,
+    Challenged,
+    Rejected,
+}
+
+#[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProofRecord {
     pub mission_id: u64,
@@ -18,6 +27,9 @@ pub struct ProofRecord {
     pub attestation_count: u32,
     pub valid: bool,
     pub source: ProofSource,
+    pub status: ProofStatus,
+    /// Ledger timestamp when the proof first became Valid (challenge window start).
+    pub validated_at: u64,
 }
 
 #[contracttype]
@@ -45,6 +57,10 @@ pub enum DataKey {
     /// Probe contract allowed to provide proof for a mission.
     MissionProbe(u64),
     StoreContract,
+    /// Challenge window length in seconds for a mission (0 = disabled).
+    ChallengeWindow(u64),
+    /// Arbiter address allowed to resolve challenges.
+    Arbiter,
 }
 
 pub const TTL_THRESHOLD: u32 = 100_000;

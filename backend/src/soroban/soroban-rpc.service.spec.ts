@@ -47,6 +47,7 @@ describe('SorobanRpcService', () => {
   });
 
   it('retries a 503 and does not retry a 400', async () => {
+    jest.useRealTimers();
     server.getLatestLedger
       .mockRejectedValueOnce(
         Object.assign(new Error('unavailable'), { status: 503 }),
@@ -55,7 +56,9 @@ describe('SorobanRpcService', () => {
     const service = new SorobanRpcService(config);
 
     const pending = service.getLatestLedger();
-    await jest.runAllTimersAsync();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
     await expect(pending).resolves.toEqual({ sequence: 123 });
     expect(server.getLatestLedger).toHaveBeenCalledTimes(2);
 

@@ -2,6 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { rpc } from '@stellar/stellar-sdk';
 import {
+  loadNetworkConfigs,
+  NetworkConfig,
+  NetworkId,
+  requireNetwork,
+} from '../config/networks';
+import {
   RpcNotFoundError,
   RpcRateLimitedError,
   RpcUnavailableError,
@@ -12,19 +18,27 @@ type RpcServer = rpc.Server;
 const DEFAULT_MAX_CONCURRENCY = 8;
 const MAX_RETRIES = 4;
 
+/**
+ * Per-network Soroban RPC clients (BE-103).
+ * Prefer `forNetwork(id)` so mainnet proofs never hit the testnet RPC.
+ */
 @Injectable()
 export class SorobanRpcService {
-  private readonly server: RpcServer;
+  private readonly clients = new Map<
+    string,
+    {
+      server: RpcServer;
+      config: NetworkConfig;
+      active: number;
+      queue: Array<() => void>;
+    }
+  >();
+  private readonly networks: Map<NetworkId, NetworkConfig>;
   private readonly maxConcurrency: number;
-  private active = 0;
-  private readonly queue: Array<() => void> = [];
+  /** Default network when callers omit an id (legacy behavior = testnet). */
+  private readonly defaultNetwork: NetworkId;
 
   constructor(private readonly config: ConfigService) {
-    const rpcUrl =
-      this.config.get<string>('RPC_URL') ?? 'http://localhost:8000';
-    this.server = new rpc.Server(rpcUrl, {
-      allowHttp: rpcUrl.startsWith('http://'),
-    });
     const configured = Number(
       this.config.get<string>('RPC_MAX_CONCURRENCY') ?? DEFAULT_MAX_CONCURRENCY,
     );
@@ -32,68 +46,109 @@ export class SorobanRpcService {
       Number.isFinite(configured) && configured > 0
         ? Math.floor(configured)
         : DEFAULT_MAX_CONCURRENCY;
+    this.networks = loadNetworkConfigs(process.env);
+    this.defaultNetwork = this.networks.has('testnet')
+      ? 'testnet'
+      : [...this.networks.keys()][0];
+
+    for (const [id, cfg] of this.networks) {
+      this.clients.set(id, {
+        server: new rpc.Server(cfg.rpcUrl, {
+          allowHttp: cfg.rpcUrl.startsWith('http://'),
+        }),
+        config: cfg,
+        active: 0,
+        queue: [],
+      });
+    }
+  }
+
+  /** Return the RPC handle bound to a configured network. */
+  forNetwork(network: string): {
+    network: NetworkConfig;
+    getTransaction: (hash: string) => Promise<unknown>;
+    getLedgerEntries: (
+      ...args: Parameters<RpcServer['getLedgerEntries']>
+    ) => Promise<unknown>;
+  } {
+    const cfg = requireNetwork(this.networks, network);
+    const client = this.clients.get(cfg.id)!;
+    return {
+      network: cfg,
+      getTransaction: (hash: string) =>
+        this.withClient(client, () => client.server.getTransaction(hash)),
+      getLedgerEntries: (...args: Parameters<RpcServer['getLedgerEntries']>) =>
+        this.withClient(client, () => client.server.getLedgerEntries(...args)),
+    };
+  }
+
+  listNetworks(): NetworkConfig[] {
+    return [...this.networks.values()];
+  }
+
+  /** Legacy helpers default to the primary (testnet) client. */
+  async getTransaction(hash: string): Promise<unknown> {
+    return this.forNetwork(this.defaultNetwork).getTransaction(hash);
   }
 
   async getEvents(
     request: Parameters<RpcServer['getEvents']>[0],
-  ): ReturnType<RpcServer['getEvents']> {
-    return this.withRetryAndLimit(() => this.server.getEvents(request));
-  }
-
-  async getTransaction(hash: string): ReturnType<RpcServer['getTransaction']> {
-    return this.withRetryAndLimit(() => this.server.getTransaction(hash));
+  ): Promise<Awaited<ReturnType<RpcServer['getEvents']>>> {
+    const cfg = requireNetwork(this.networks, String(this.defaultNetwork));
+    const client = this.clients.get(cfg.id)!;
+    return this.withClient(client, () => client.server.getEvents(request));
   }
 
   async getLedgerEntries(
-    ...keys: Parameters<RpcServer['getLedgerEntries']>
-  ): ReturnType<RpcServer['getLedgerEntries']> {
-    return this.withRetryAndLimit(() => this.server.getLedgerEntries(...keys));
+    ...args: Parameters<RpcServer['getLedgerEntries']>
+  ): Promise<unknown> {
+    return this.forNetwork(this.defaultNetwork).getLedgerEntries(...args);
   }
 
   async simulateTransaction(
     ...args: Parameters<RpcServer['simulateTransaction']>
-  ): ReturnType<RpcServer['simulateTransaction']> {
-    return this.withRetryAndLimit(() =>
-      this.server.simulateTransaction(...args),
+  ): Promise<Awaited<ReturnType<RpcServer['simulateTransaction']>>> {
+    const cfg = requireNetwork(this.networks, String(this.defaultNetwork));
+    const client = this.clients.get(cfg.id)!;
+    return this.withClient(client, () =>
+      client.server.simulateTransaction(...args),
     );
   }
 
-  async getLatestLedger(): ReturnType<RpcServer['getLatestLedger']> {
-    return this.withRetryAndLimit(() => this.server.getLatestLedger());
+  async getLatestLedger(): Promise<unknown> {
+    const cfg = requireNetwork(this.networks, String(this.defaultNetwork));
+    const client = this.clients.get(cfg.id)!;
+    return this.withClient(client, () => client.server.getLatestLedger());
   }
 
-  private async withRetryAndLimit<T>(fn: () => Promise<T>): Promise<T> {
-    await this.acquire();
+  private async withClient<T>(
+    client: { active: number; queue: Array<() => void>; server: RpcServer },
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    await this.acquire(client);
     try {
-      return await this.withRetry(fn);
+      return await this.withRetries(fn);
     } finally {
-      this.release();
+      this.release(client);
     }
   }
 
-  private async withRetry<T>(fn: () => Promise<T>): Promise<T> {
-    let attempt = 0;
-    let lastError: unknown;
-    while (attempt < MAX_RETRIES) {
+  private async withRetries<T>(fn: () => Promise<T>): Promise<T> {
+    let last: unknown;
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       try {
         return await fn();
-      } catch (error) {
-        lastError = error;
-        const mapped = this.mapError(error);
-        if (
-          mapped instanceof RpcNotFoundError ||
-          this.isNonRetryable4xx(error)
-        ) {
+      } catch (err) {
+        last = err;
+        const mapped = this.mapError(err);
+        if (mapped instanceof RpcNotFoundError || this.isNonRetryable4xx(err)) {
           throw mapped;
         }
-        attempt += 1;
-        if (attempt >= MAX_RETRIES) throw mapped;
-        const backoff = Math.min(1000 * 2 ** (attempt - 1), 8000);
-        const jitter = Math.floor(Math.random() * 250);
-        await new Promise((resolve) => setTimeout(resolve, backoff + jitter));
+        if (attempt === MAX_RETRIES) throw mapped;
+        await new Promise((r) => setTimeout(r, 50 * 2 ** attempt));
       }
     }
-    throw this.mapError(lastError);
+    throw this.mapError(last);
   }
 
   private isNonRetryable4xx(error: unknown): boolean {
@@ -129,22 +184,25 @@ export class SorobanRpcService {
     return new RpcUnavailableError(message, error);
   }
 
-  private acquire(): Promise<void> {
-    if (this.active < this.maxConcurrency) {
-      this.active += 1;
+  private acquire(client: {
+    active: number;
+    queue: Array<() => void>;
+  }): Promise<void> {
+    if (client.active < this.maxConcurrency) {
+      client.active += 1;
       return Promise.resolve();
     }
     return new Promise((resolve) => {
-      this.queue.push(() => {
-        this.active += 1;
+      client.queue.push(() => {
+        client.active += 1;
         resolve();
       });
     });
   }
 
-  private release(): void {
-    this.active = Math.max(0, this.active - 1);
-    const next = this.queue.shift();
+  private release(client: { active: number; queue: Array<() => void> }): void {
+    client.active = Math.max(0, client.active - 1);
+    const next = client.queue.shift();
     if (next) next();
   }
 }
